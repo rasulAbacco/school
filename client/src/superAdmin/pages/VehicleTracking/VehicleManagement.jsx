@@ -1,10 +1,12 @@
 // client/src/superAdmin/pages/VehicleTracking/VehicleManagement.jsx  (UPDATED: + Route Stops tab — stop priority)
 
 import React, { useState, useEffect } from "react";
-import { Car, Activity, ListOrdered } from "lucide-react";
+import { Car, Activity, ListOrdered, Smartphone, UserRound } from "lucide-react";
 import VehiclesTab from "./VehiclesTab";
 import LiveTrackingTab from "./LiveTrackingTab";
 import RouteStopsTab from "./RouteStopsTab";
+import GpsSourcePanel from "../../../shared/fleet/GpsSourcePanel";
+import DriversPanel from "../../../shared/fleet/DriversPanel";
 
 const API_URL = import.meta.env.VITE_API_URL;
 const BASE = `${API_URL}/api/vehicles`;
@@ -25,6 +27,8 @@ const TABS = [
   { key: "live", label: "Live Tracking", icon: Activity },
   { key: "vehicles", label: "Manage Vehicles", icon: Car },
   { key: "stops", label: "Route Stops", icon: ListOrdered },
+  { key: "gps", label: "GPS Source", icon: Smartphone },
+  { key: "drivers", label: "Drivers", icon: UserRound },
 ];
 
 export default function VehicleManagement() {
@@ -33,7 +37,7 @@ export default function VehicleManagement() {
   const [selectedSchool, setSelectedSchool] = useState("");
 
   useEffect(() => {
-    fetch(`${API_URL}/api/biometric/schools`, { headers: authHeaders() })
+    fetch(`${API_URL}/api/fleet/schools`, { headers: authHeaders() })
       .then((r) => r.json())
       .then((d) => {
         if (d.success && d.data?.length) {
@@ -80,7 +84,7 @@ export default function VehicleManagement() {
               Vehicle Tracking
             </h1>
             <p style={{ margin: "2px 0 0", fontSize: 13, color: "#6B7280" }}>
-              Live GPS tracking and vehicle management for all schools.
+              Live GPS tracking and vehicle management for your schools.
             </p>
           </div>
         </div>
@@ -169,6 +173,10 @@ export default function VehicleManagement() {
             <VehiclesTab schoolId={selectedSchool} schools={schools} />
           )}
           {activeTab === "stops" && <RouteStopsTab schoolId={selectedSchool} />}
+          {activeTab === "gps" && <GpsSourcePanel schoolId={selectedSchool} />}
+          {activeTab === "drivers" && (
+            <DriversPanel schoolId={selectedSchool} schools={schools} canManage />
+          )}
         </div>
       </div>
     </div>

@@ -1,4 +1,16 @@
 import { prisma } from "../config/db.js";
+import { staffSchoolWhere } from "../fleet/fleet.scope.js";
+
+/** Devices worn by students, or fitted to buses, of the user's schools. */
+const devicesInScope = async (user) => {
+  const school = staffSchoolWhere(user);
+  const buses = await prisma.schoolVehicle.findMany({
+    where: { school, deviceId: { not: null } },
+    select: { deviceId: true },
+  });
+  const imeis = buses.map((b) => b.deviceId.trim()).filter(Boolean);
+  return { OR: [{ student: { school } }, { imei: { in: imeis } }] };
+};
 
 /*
    GET latest location
@@ -6,12 +18,13 @@ import { prisma } from "../config/db.js";
 */
 
 export const getLatestLocationService =
-  async (deviceId) => {
+  async (deviceId, user) => {
 
     const location =
       await prisma.deviceLocation.findFirst({
         where: {
           deviceId,
+          device: await devicesInScope(user),
         },
 
         orderBy: {
@@ -45,9 +58,10 @@ export const getLatestLocationService =
    for ALL devices
 */
 
-export const getAllLocationsService = async () => {
+export const getAllLocationsService = async (user) => {
   const grouped = await prisma.deviceLocation.groupBy({
     by: ["deviceId"],
+    where: { device: await devicesInScope(user) },
     _max: { timestamp: true },
   });
 

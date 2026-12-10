@@ -1,0 +1,37 @@
+/* Bus, stop and label markers: used by the live map and the trip history map */
+.lb-veh-wrap, .lb-stop-wrap { background: transparent; border: 0; }
+.lb-veh { position: relative; width: 46px; height: 46px; }
+.lb-badge { position: absolute; inset: 9px; border-radius: 50%; background: var(--c);
+  display: flex; align-items: center; justify-content: center;
+  box-shadow: 0 0 0 3px #fff, 0 2px 8px rgba(15,23,42,.35); }
+.lb-heading { position: absolute; inset: 0; transition: transform .35s linear; opacity: 0; }
+.lb-heading span { position: absolute; left: 50%; top: -2px; margin-left: -7px;
+  border-left: 7px solid transparent; border-right: 7px solid transparent; border-bottom: 11px solid var(--c); }
+.lb-veh.is-moving .lb-heading { opacity: 1; }
+.lb-pulse { position: absolute; inset: 9px; border-radius: 50%; background: var(--c); opacity: 0; }
+.lb-veh.is-moving .lb-pulse { animation: lbPulse 2s ease-out infinite; }
+.is-stale .lb-badge { background: #9CA3AF; }
+.is-stale .lb-heading span { border-bottom-color: #9CA3AF; }
+.is-stale .lb-pulse { animation: none !important; }
+@keyframes lbPulse { 0% { transform: scale(1); opacity: .45 } 100% { transform: scale(2.3); opacity: 0 } }
+.lb-label { font: 700 11px system-ui, sans-serif; padding: 2px 6px; border-radius: 6px; }
+.lb-stopnum-wrap, .lb-flag-wrap { background: transparent; border: 0; }
+.lb-stopnum { box-sizing: border-box; border: 2.5px solid; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font: 800 11px/1 system-ui, sans-serif; box-shadow: 0 2px 6px rgba(15,23,42,.35); cursor: pointer; }
+.lb-school { width: 32px; height: 32px; border-radius: 9px; border: 2.5px solid #fff; box-sizing: border-box;
+  display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 8px rgba(15,23,42,.4); cursor: pointer; }
+.lb-school.is-next { animation: lbStopPulse 1.8s ease-in-out infinite; }
+.lb-flag-school { background: #1E1B4B; color: #fff; border-color: #1E1B4B; bottom: 22px; }
+.lb-stopnum.is-next { animation: lbStopPulse 1.8s ease-in-out infinite; }
+@keyframes lbStopPulse { 0%,100% { box-shadow: 0 0 0 0 rgba(79,70,229,.45), 0 2px 6px rgba(15,23,42,.35) } 50% { box-shadow: 0 0 0 8px rgba(79,70,229,0), 0 2px 6px rgba(15,23,42,.35) } }
+.lb-flag { position: absolute; left: 0; bottom: 16px; transform: translateX(-50%); white-space: nowrap;
+  font: 700 11px system-ui, sans-serif; padding: 3px 8px; border-radius: 8px; pointer-events: none;
+  box-shadow: 0 2px 6px rgba(15,23,42,.25); }
+.lb-flag::after { content: ""; position: absolute; left: 50%; top: 100%; margin-left: -5px;
+  border: 5px solid transparent; border-top-color: inherit; }
+.lb-flag-next { background: #4F46E5; color: #fff; border-color: #4F46E5; }
+.lb-flag-mine { background: #16A34A; color: #fff; border-color: #16A34A; bottom: 22px; }
+.lb-flag-at { background: #F59E0B; color: #fff; border-color: #F59E0B; }
+.leaflet-tooltip.lb-stop-tip { border-radius: 10px; padding: 8px 10px; border: 0; box-shadow: 0 4px 16px rgba(15,23,42,.2); }
+@media (prefers-reduced-motion: reduce) { .lb-pulse { animation: none !important; } .lb-heading { transition: none; } }

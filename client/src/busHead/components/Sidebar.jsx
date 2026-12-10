@@ -1,7 +1,7 @@
 // client/src/busHead/components/Sidebar.jsx
 import React, { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { LayoutDashboard, MapPin, Bus, X } from "lucide-react";
+import { LayoutDashboard, MapPin, Bus, Smartphone, X } from "lucide-react";
 
 const initials = (name = "BH") =>
   name.trim().split(/\s+/).map((w) => w[0]).join("").toUpperCase().slice(0, 2);
@@ -9,6 +9,7 @@ const initials = (name = "BH") =>
 const NAV = [
   { icon: LayoutDashboard, label: "Dashboard",        to: "/busHead/dashboard" },
   { icon: MapPin,          label: "Vehicle Tracking", to: "/busHead/vehicle-tracking" },
+  { icon: Smartphone,      label: "GPS & Drivers",    to: "/busHead/gps-drivers" },
 ];
 
 export default function Sidebar({ isOpen, onClose, user }) {

@@ -1,0 +1,196 @@
+// server/src/driver/driver.controller.js — API used by the driver app
+import bcrypt from "bcrypt";
+import { prisma } from "../config/db.js";
+import { normalizeDriverPhone, signDriverToken } from "./driver.auth.js";
+import { ingestPoints, MAX_BATCH } from "./driver.location.js";
+import { activeTripOf, closeTrip, publicTrip, startTrip } from "./driver.trip.js";
+import {
+  findRouteForVehicle,
+  getTripPlan,
+} from "../vehicle/routeEta.service.js";
+
+const RENEW_BEFORE_SEC = 15 * 24 * 3600;
+const LATE_SYNC_MS = 48 * 60 * 60 * 1000; // offline points accepted this long after a trip
+const DUMMY_HASH = bcrypt.hashSync("no-such-driver", 10);
+
+const handle = (tag, fn) => async (req, res) => {
+  try {
+    await fn(req, res);
+  } catch (err) {
+    if (!err?.status) console.error(tag, err);
+    if (!res.headersSent)
+      res.status(err?.status || 500).json({
+        success: false,
+        code: err?.code && err.status ? err.code : undefined,
+        message: err?.status ? err.message : "Server error",
+      });
+  }
+};
+
+// POST /api/driver/login { phone, password, deviceId, deviceName }
+export const login = handle("[driver login]", async (req, res) => {
+  const phone = normalizeDriverPhone(req.body?.phone);
+  const password = String(req.body?.password || "");
+  const driver = phone
+    ? await prisma.driver.findUnique({ where: { phone } })
+    : null;
+  const ok = await bcrypt.compare(password, driver?.password || DUMMY_HASH);
+  if (!driver || !ok)
+    throw { status: 401, message: "Wrong mobile number or password" };
+  if (!driver.isActive)
+    throw { status: 403, message: "Your account is inactive. Contact your school" };
+
+  // One phone per driver: logging in here logs the previous phone out
+  const updated = await prisma.driver.update({
+    where: { id: driver.id },
+    data: {
+      tokenVersion: { increment: 1 },
+      lastLoginAt: new Date(),
+      deviceId: String(req.body.deviceId || "").slice(0, 100) || null,
+      deviceName: String(req.body.deviceName || "").slice(0, 100) || null,
+    },
+  });
+  res.json({ success: true, token: signDriverToken(updated) });
+});
+
+// POST /api/driver/logout
+export const logout = handle("[driver logout]", async (req, res) => {
+  if (await activeTripOf(req.driver.id))
+    throw { status: 409, message: "End the trip before logging out" };
+  await prisma.driver.updateMany({
+    where: { id: req.driver.id },
+    data: { tokenVersion: { increment: 1 } },
+  });
+  res.json({ success: true });
+});
+
+// GET /api/driver/my-bus — everything the home screen needs
+export const myBus = handle("[driver my-bus]", async (req, res) => {
+  const d = req.driver;
+  const trip = await activeTripOf(d.id);
+  const bus = d.vehicle?.isActive ? d.vehicle : null;
+  const route = bus ? await findRouteForVehicle(bus).catch(() => null) : null;
+  const plan = route
+    ? await getTripPlan(bus, { session: trip?.session }).catch(() => null)
+    : null;
+  const names = plan?.stops?.map((s) => s.name) || [];
+  const expiresSoon =
+    req.driverTokenExp - Date.now() / 1000 < RENEW_BEFORE_SEC;
+  res.json({
+    success: true,
+    ...(expiresSoon ? { token: signDriverToken(d) } : {}),
+    data: {
+      driver: { id: d.id, name: d.name, phone: d.phone, deviceName: d.deviceName },
+      school: { name: d.school.name },
+      bus: bus && {
+        id: bus.id,
+        regNo: bus.regNo,
+        name: bus.vehicleName,
+        type: bus.vehicleType,
+        trackingSource: bus.trackingSource,
+      },
+      route: route && {
+        id: route.id,
+        name: route.name,
+        code: route.code,
+        session: plan?.session || null,
+        start: names[0] || null,
+        destination: names[names.length - 1] || null,
+        stops: names,
+      },
+      trip: publicTrip(trip),
+    },
+    serverTime: new Date().toISOString(),
+  });
+});
+
+// POST /api/driver/trip/start { session, latitude?, longitude? }
+export const tripStart = handle("[driver trip start]", async (req, res) => {
+  const { trip, resumed } = await startTrip(req.driver, req.body || {});
+  res.status(resumed ? 200 : 201).json({
+    success: true,
+    resumed,
+    data: publicTrip(trip),
+  });
+});
+
+// POST /api/driver/trip/end { tripId, latitude?, longitude? }
+export const tripEnd = handle("[driver trip end]", async (req, res) => {
+  const trip = await prisma.driverTrip.findFirst({
+    where: { id: String(req.body?.tripId || ""), driverId: req.driver.id },
+  });
+  if (!trip) throw { status: 404, message: "Trip not found" };
+  // Already closed (retry after a lost reply, or closed by staff) is fine too
+  await closeTrip(trip.id, {
+    status: "COMPLETED",
+    endReason: "DRIVER",
+    latitude: req.body.latitude,
+    longitude: req.body.longitude,
+  });
+  const fresh = await prisma.driverTrip.findUnique({ where: { id: trip.id } });
+  res.json({ success: true, data: publicTrip(fresh) });
+});
+
+// GET /api/driver/trip/active
+export const tripActive = handle("[driver trip active]", async (req, res) => {
+  res.json({
+    success: true,
+    data: publicTrip(await activeTripOf(req.driver.id)),
+  });
+});
+
+async function tripForUpload(driver, tripId) {
+  const trip = await prisma.driverTrip.findFirst({
+    where: { id: String(tripId || ""), driverId: driver.id },
+  });
+  if (!trip) throw { status: 404, code: "TRIP_NOT_FOUND", message: "Trip not found" };
+  if (trip.endedAt && Date.now() - trip.endedAt.getTime() > LATE_SYNC_MS)
+    throw { status: 410, code: "TRIP_CLOSED", message: "Trip is closed" };
+  return trip;
+}
+
+// POST /api/driver/location — one point, sent by the phone's native service.
+// Header X-Trip-Id names the trip. 410 tells the app that staff ended the trip.
+export const locationSingle = handle("[driver location]", async (req, res) => {
+  const trip = await tripForUpload(req.driver, req.headers["x-trip-id"]);
+  const result = await ingestPoints({
+    trip,
+    driver: req.driver,
+    points: [req.body],
+  });
+  // Say so at once, even if this last point was still saved: the app then stops
+  if (trip.status !== "ACTIVE")
+    throw { status: 410, code: "TRIP_CLOSED", message: "Trip has ended" };
+  res.json({ success: true, ...result });
+});
+
+// POST /api/driver/location/batch { tripId, points: [...] } — offline sync
+export const locationBatch = handle("[driver batch]", async (req, res) => {
+  const { tripId, points } = req.body || {};
+  if (!Array.isArray(points) || !points.length || points.length > MAX_BATCH)
+    throw { status: 400, message: `Send 1 to ${MAX_BATCH} points` };
+  const trip = await tripForUpload(req.driver, tripId);
+  const result = await ingestPoints({ trip, driver: req.driver, points });
+  res.json({ success: true, ...result, tripStatus: trip.status });
+});
+
+// GET /api/driver/location/status
+export const locationStatus = handle("[driver status]", async (req, res) => {
+  const trip = await activeTripOf(req.driver.id);
+  const last = trip
+    ? await prisma.driverLocation.findFirst({
+        where: { tripId: trip.id },
+        orderBy: { recordedAt: "desc" },
+        select: { recordedAt: true, receivedAt: true, accuracy: true, rejectReason: true },
+      })
+    : null;
+  res.json({
+    success: true,
+    data: {
+      trip: publicTrip(trip),
+      last,
+      trackingSource: req.driver.vehicle?.trackingSource || null,
+    },
+    serverTime: new Date().toISOString(),
+  });
+});

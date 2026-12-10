@@ -304,6 +304,8 @@ model School {
   latitude  Float?
   longitude Float?
 
+  drivers Driver[]
+
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -4030,11 +4032,16 @@ model SchoolVehicle {
   // GPS hardware device ID — comes from API response, stored for reference
   deviceId String?
 
+  // Which GPS source the dashboards / ETA / parent alerts use for this bus
+  trackingSource VehicleTrackingSource @default(HARDWARE)
+
   isActive  Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
   locations VehicleLocation[]
+  drivers   Driver[]
+  trips     DriverTrip[]
 
   @@unique([schoolId, regNo]) // same regNo cannot be added twice to same school
   @@index([schoolId])
@@ -4411,4 +4418,128 @@ model ParentNotifySetting {
   updatedAt DateTime @updatedAt
 
   @@map("parent_notify_settings")
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// DRIVER APP — phone GPS as a third location source
+// ─────────────────────────────────────────────────────────────────────────────
+enum VehicleTrackingSource {
+  HARDWARE // GPS provider poller + direct devices (default, existing behaviour)
+  PHONE // driver app
+  AUTO // reserved for release 2 — the API does not accept it yet
+}
+
+enum DriverTripStatus {
+  ACTIVE
+  COMPLETED
+  INTERRUPTED // closed by the system or by staff, not by the driver
+}
+
+model Driver {
+  id       String @id @default(uuid())
+  name     String
+  phone    String @unique // 10 digits, no country code — this is the login id
+  password String // bcrypt hash
+
+  schoolId String
+  school   School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+
+  vehicleId String?
+  vehicle   SchoolVehicle? @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+
+  isActive     Boolean   @default(true)
+  tokenVersion Int       @default(0) // +1 = every older login stops working
+  deviceId     String? // phone used for the latest login
+  deviceName   String?
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  trips DriverTrip[]
+
+  @@index([schoolId])
+  @@index([vehicleId])
+  @@map("drivers")
+}
+
+model DriverTrip {
+  id        String        @id @default(uuid())
+  driverId  String
+  driver    Driver        @relation(fields: [driverId], references: [id], onDelete: Cascade)
+  vehicleId String
+  vehicle   SchoolVehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  schoolId  String
+  routeId   String?
+
+  session String // PICKUP | DROP
+  status  DriverTripStatus @default(ACTIVE)
+
+  // Filled only while the trip is ACTIVE, null afterwards. The unique indexes
+  // make a second active trip for the same bus / driver impossible.
+  activeVehicleKey String? @unique
+  activeDriverKey  String? @unique
+
+  startedAt      DateTime  @default(now())
+  endedAt        DateTime?
+  startLatitude  Float?
+  startLongitude Float?
+  endLatitude    Float?
+  endLongitude   Float?
+  lastPointAt    DateTime?
+  endReason      String? // DRIVER | STAFF | TIMEOUT | DEACTIVATED
+
+  locations DriverLocation[]
+
+  @@index([vehicleId, startedAt])
+  @@index([schoolId, startedAt])
+  @@index([driverId, startedAt])
+  @@map("driver_trips")
+}
+
+model DriverLocation {
+  id BigInt @id @default(autoincrement())
+
+  tripId    String
+  trip      DriverTrip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  driverId  String
+  vehicleId String
+  schoolId  String
+
+  latitude  Float
+  longitude Float
+  accuracy  Float? // metres
+  speed     Float? // km/h
+  heading   Float?
+  isMock    Boolean @default(false)
+
+  eventId    String // unique per trip → the same point can be sent twice safely
+  recordedAt DateTime // when the phone measured it
+  receivedAt DateTime @default(now()) // when the server got it
+
+  // false = uploaded late (offline sync): kept for history, never shown as live
+  isLive       Boolean @default(true)
+  // LOW_ACCURACY | JUMP | MOCK → kept for diagnostics, never shown on a map
+  rejectReason String?
+
+  @@unique([tripId, eventId])
+  @@index([vehicleId, recordedAt])
+  @@index([tripId, recordedAt])
+  @@index([recordedAt])
+  @@map("driver_locations")
+}
+
+model VehicleSourceLog {
+  id             String                @id @default(uuid())
+  vehicleId      String
+  schoolId       String
+  previousSource VehicleTrackingSource
+  newSource      VehicleTrackingSource
+  changedById    String?
+  changedByRole  String?
+  reason         String?
+  createdAt      DateTime              @default(now())
+
+  @@index([vehicleId, createdAt])
+  @@index([schoolId, createdAt])
+  @@map("vehicle_source_logs")
 }

@@ -159,6 +159,11 @@ const NAV = [
           label: "Transport",
           to: "/admin/transport",
         },
+        {
+          icon: MapPinned,
+          label: "Bus Tracking",
+          to: "/admin/tracking",
+        },
       ]
     : []),
 

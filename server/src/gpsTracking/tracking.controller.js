@@ -35,7 +35,8 @@ export const getLatestDeviceLocation =
 
       const location =
         await getLatestLocationService(
-          deviceId
+          deviceId,
+          req.user
         );
 
       const safeData =
@@ -67,12 +68,12 @@ export const getLatestDeviceLocation =
 */
 
 export const getAllDeviceLocations =
-  async (_req, res) => {
+  async (req, res) => {
 
     try {
 
       const locations =
-        await getAllLocationsService();
+        await getAllLocationsService(req.user);
 
       const safeData =
         serializeBigInt(locations);

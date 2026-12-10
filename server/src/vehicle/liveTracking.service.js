@@ -11,6 +11,10 @@
 //     1. VehicleLocation  – filled by the GPS-provider poller (cron)
 //     2. DeviceLocation   – pushed directly by IoT devices (POST /api/gps/v1/location)
 //        linked to a bus when SchoolVehicle.deviceId === Device.imei
+//     3. DriverLocation   – driver app (phone GPS) during an active trip
+//   SchoolVehicle.trackingSource decides which one is shown: HARDWARE = 1 + 2
+//   (freshest wins, as before), PHONE = 3 only. The other source keeps being
+//   stored, so switching back is immediate.
 // ─ A lightweight watcher reads only NEW rows every LIVE_TRACKING_POLL_MS (default
 //   2s) and only while at least one client is listening. Writers can also call
 //   nudgeLiveTracking() right after an insert for near-zero delay.
@@ -20,6 +24,11 @@
 
 import { EventEmitter } from "events";
 import { prisma } from "../config/db.js";
+import {
+  getTrackingSource,
+  getTrackingSources,
+  getSourceSegments,
+} from "./trackingSource.service.js";
 
 const POLL_MS = Math.max(
   500,
@@ -30,6 +39,9 @@ const MAX_ROWS_PER_TICK = 2000;
 export const STALE_AFTER_SEC = Number(
   process.env.LIVE_TRACKING_STALE_SEC || 180,
 );
+
+// The phone sends every few seconds, so a minute of silence is already stale
+const PHONE_STALE_SEC = Number(process.env.DRIVER_STALE_SEC || 60);
 
 const emitter = new EventEmitter();
 emitter.setMaxListeners(0);
@@ -105,6 +117,30 @@ export const pointFromDeviceRow = (row) => {
   };
 };
 
+/** DriverLocation row (phone GPS) → common point shape */
+export const pointFromPhoneRow = (row) => {
+  if (!row) return null;
+  const latitude = num(row.latitude);
+  const longitude = num(row.longitude);
+  if (!isValidLatLng(latitude, longitude)) return null;
+  const speed = num(row.speed);
+  return {
+    latitude,
+    longitude,
+    speed,
+    bearing: num(row.heading),
+    accuracy: num(row.accuracy),
+    status: deriveStatus(speed),
+    ignitionStatus: null,
+    address: null,
+    ts: new Date(row.recordedAt).toISOString(),
+    recordedAt: new Date(row.recordedAt).toISOString(),
+    receivedAt: row.receivedAt ? new Date(row.receivedAt).toISOString() : null,
+    tripId: row.tripId || null,
+    source: "phone",
+  };
+};
+
 const tsMs = (p) => (p?.ts ? Date.parse(p.ts) : 0);
 
 export const withFreshness = (point) => {
@@ -115,7 +151,9 @@ export const withFreshness = (point) => {
   return {
     ...point,
     ageSec,
-    isStale: ageSec === null ? true : ageSec > STALE_AFTER_SEC,
+    isStale:
+      ageSec === null ||
+      ageSec > (point.source === "phone" ? PHONE_STALE_SEC : STALE_AFTER_SEC),
   };
 };
 
@@ -202,11 +240,40 @@ const VEHICLE_LOC_SELECT = {
   recordedAt: true,
 };
 
+const PHONE_LOC_SELECT = {
+  id: true,
+  tripId: true,
+  latitude: true,
+  longitude: true,
+  accuracy: true,
+  speed: true,
+  heading: true,
+  recordedAt: true,
+  receivedAt: true,
+};
+
+/** Latest accepted driver-phone point (whatever source is selected). */
+export async function getLatestPhonePoint(vehicle) {
+  const row = await prisma.driverLocation.findFirst({
+    where: { vehicleId: vehicle.id, rejectReason: null },
+    orderBy: { recordedAt: "desc" },
+    select: PHONE_LOC_SELECT,
+  });
+  return withFreshness(pointFromPhoneRow(row));
+}
+
 /**
- * Latest VALID point for a vehicle from the freshest source.
+ * Latest VALID point for a vehicle from its SELECTED source.
  * vehicle: { id, deviceId? }
  */
 export async function getLatestPoint(vehicle) {
+  return (await getTrackingSource(vehicle.id)) === "PHONE"
+    ? getLatestPhonePoint(vehicle)
+    : getLatestHardwarePoint(vehicle);
+}
+
+/** Latest hardware point: provider or direct device, whichever is fresher. */
+export async function getLatestHardwarePoint(vehicle) {
   const deviceUuid = await deviceUuidForVehicle(vehicle);
 
   const [vl, dl] = await Promise.all([
@@ -261,16 +328,47 @@ const DEVICE_LOC_SELECT = {
 };
 
 /**
- * All valid points of a vehicle between two dates (both sources merged,
- * oldest → newest, exact duplicates removed).
+ * All valid points of a vehicle between two dates (oldest → newest, exact
+ * duplicates removed), taken from the source that was selected at each moment.
  * newest=true keeps the most recent `limit` points when the range has more.
  */
 export async function getPointsBetween(
   vehicle,
   from,
   to = new Date(),
-  { limit = 2000, newest = true } = {},
+  opts = {},
 ) {
+  const { limit = 2000, newest = true } = opts;
+  const segments = await getSourceSegments(vehicle.id, from, to);
+  const parts = await Promise.all(
+    segments.map((s) =>
+      (s.source === "PHONE" ? getPhonePoints : getHardwarePoints)(
+        vehicle,
+        s.from,
+        s.to,
+        { limit, newest },
+      ),
+    ),
+  );
+  const out = parts.flat().sort((a, b) => tsMs(a) - tsMs(b));
+  return newest ? out.slice(-limit) : out.slice(0, limit);
+}
+
+async function getPhonePoints(vehicle, from, to, { limit, newest }) {
+  const rows = await prisma.driverLocation.findMany({
+    where: {
+      vehicleId: vehicle.id,
+      rejectReason: null,
+      recordedAt: { gte: from, lte: to },
+    },
+    orderBy: { recordedAt: newest ? "desc" : "asc" },
+    take: limit,
+    select: PHONE_LOC_SELECT,
+  });
+  return rows.map(pointFromPhoneRow).filter(Boolean);
+}
+
+async function getHardwarePoints(vehicle, from, to, { limit, newest }) {
   const deviceUuid = await deviceUuidForVehicle(vehicle);
   const dir = newest ? "desc" : "asc";
 
@@ -326,12 +424,46 @@ export async function getTrail(vehicle, { minutes = 30, limit = 300 } = {}) {
   return getPointsBetween(vehicle, since, new Date(), { limit, newest: true });
 }
 
+/** Map vehicleId → running driver trip { id, session, startedAt, driverName }. */
+export async function getActiveTrips(vehicleIds) {
+  const rows = vehicleIds.length
+    ? await prisma.driverTrip.findMany({
+        where: { activeVehicleKey: { in: vehicleIds } },
+        select: {
+          id: true,
+          vehicleId: true,
+          session: true,
+          startedAt: true,
+          lastPointAt: true,
+          driver: { select: { name: true } },
+        },
+      })
+    : [];
+  return new Map(
+    rows.map((t) => [
+      t.vehicleId,
+      {
+        id: t.id,
+        session: t.session,
+        startedAt: t.startedAt,
+        lastPointAt: t.lastPointAt,
+        driverName: t.driver.name,
+      },
+    ]),
+  );
+}
+
 /**
  * Snapshot rows for the live map. `vehicles` need
  * { id, regNo, vehicleName, vehicleType, schoolId, deviceId, school:{name} }.
  * Same shape is returned to the admin dashboard and the Bus Head portal.
  */
 export async function buildLiveRows(vehicles, { withTrail = false } = {}) {
+  const ids = vehicles.map((v) => v.id);
+  const [sources, trips] = await Promise.all([
+    getTrackingSources(ids),
+    getActiveTrips(ids),
+  ]);
   return Promise.all(
     vehicles.map(async (v) => {
       const [location, trail] = await Promise.all([
@@ -347,6 +479,8 @@ export async function buildLiveRows(vehicles, { withTrail = false } = {}) {
         vehicleType: v.vehicleType,
         schoolId: v.schoolId,
         schoolName: v.school?.name || null,
+        trackingSource: sources.get(v.id) || "HARDWARE",
+        driverTrip: trips.get(v.id) || null,
         location,
         ...(withTrail ? { trail } : {}),
       };
@@ -359,7 +493,14 @@ export async function buildLiveRows(vehicles, { withTrail = false } = {}) {
 // ─────────────────────────────────────────────────────────────────────────────
 const lastPublishedTs = new Map(); // vehicleId → ms of newest point already sent
 
-function publish(vehicleId, schoolId, points) {
+const lastPublishedSource = new Map(); // vehicleId → source of that point
+
+function publish(vehicleId, schoolId, points, source) {
+  // After a switch the new source may be a little older than the last point we
+  // sent, so start again instead of dropping it as "old".
+  const before = lastPublishedSource.get(vehicleId);
+  const sourceChanged = !!before && before !== source;
+  if (sourceChanged) lastPublishedTs.delete(vehicleId);
   const lastSent = lastPublishedTs.get(vehicleId) || 0;
   const fresh = points
     .filter((p) => p && tsMs(p) > lastSent)
@@ -367,9 +508,12 @@ function publish(vehicleId, schoolId, points) {
   if (!fresh.length) return;
 
   lastPublishedTs.set(vehicleId, tsMs(fresh[fresh.length - 1]));
+  lastPublishedSource.set(vehicleId, source);
   const payload = {
     vehicleId,
     schoolId,
+    trackingSource: source,
+    ...(sourceChanged ? { sourceChanged: true } : {}),
     latest: withFreshness(fresh[fresh.length - 1]),
     path: fresh, // every point since the last push → client animates along the road
     serverTime: new Date().toISOString(),
@@ -383,10 +527,33 @@ function publish(vehicleId, schoolId, points) {
  * writes a VehicleLocation row (pass the created row). The watcher would pick it
  * up anyway; this just removes the watcher delay.
  */
-export function publishVehicleLocation(row) {
+export async function publishVehicleLocation(row) {
   if (!row?.schoolVehicleId) return;
   const p = pointFromVehicleRow(row);
-  if (p) publish(row.schoolVehicleId, row.schoolId, [p]);
+  if (p && (await getTrackingSource(row.schoolVehicleId)) === "HARDWARE")
+    publish(row.schoolVehicleId, row.schoolId, [p], "HARDWARE");
+}
+
+/**
+ * Call right after trackingSource was changed. Tells every open map which
+ * source is now selected, with its latest known point (latest may be null when
+ * that source has never reported).
+ */
+export async function publishSourceChange(vehicle, source) {
+  const latest = await getLatestPoint(vehicle).catch(() => null);
+  lastPublishedSource.set(vehicle.id, source);
+  lastPublishedTs.set(vehicle.id, tsMs(latest));
+  const payload = {
+    vehicleId: vehicle.id,
+    schoolId: vehicle.schoolId,
+    trackingSource: source,
+    sourceChanged: true,
+    latest,
+    path: latest ? [latest] : [],
+    serverTime: new Date().toISOString(),
+  };
+  emitter.emit(`vehicle:${vehicle.id}`, payload);
+  emitter.emit(`school:${vehicle.schoolId}`, payload);
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -398,6 +565,7 @@ let subscribers = 0;
 let vlCursor = null; // Date of newest VehicleLocation.recordedAt processed
 let vlSeenAtCursor = new Set();
 let dlCursor = null; // BigInt id of newest DeviceLocation processed
+let plCursor = null; // BigInt id of newest DriverLocation processed
 
 async function initCursors() {
   vlCursor = new Date(Date.now() - 5000);
@@ -408,6 +576,10 @@ async function initCursors() {
   } catch {
     dlCursor = BigInt(0);
   }
+  const phone = await prisma.driverLocation
+    .aggregate({ _max: { id: true } })
+    .catch(() => null);
+  plCursor = phone?._max.id ?? BigInt(0);
 }
 
 async function tick() {
@@ -432,7 +604,7 @@ async function tick() {
           vlSeenAtCursor.add(r.id);
     }
 
-    const byVehicle = new Map();
+    const byVehicle = new Map(); // hardware points
     for (const r of newV) {
       const p = pointFromVehicleRow(r);
       if (!p) continue;
@@ -481,8 +653,41 @@ async function tick() {
       dlCursor = agg._max.id ?? dlCursor;
     }
 
+    // ── 3. Driver phone rows ─────────────────────────────────────────────────
+    const pRows = await prisma.driverLocation.findMany({
+      where: { id: { gt: plCursor } },
+      orderBy: { id: "asc" },
+      take: MAX_ROWS_PER_TICK,
+      select: {
+        ...PHONE_LOC_SELECT,
+        vehicleId: true,
+        schoolId: true,
+        isLive: true,
+        rejectReason: true,
+      },
+    });
+    if (pRows.length) plCursor = pRows[pRows.length - 1].id;
+    const byPhone = new Map();
+    for (const r of pRows) {
+      if (!r.isLive || r.rejectReason) continue; // offline sync / bad fix
+      const p = pointFromPhoneRow(r);
+      if (!p) continue;
+      if (!byPhone.has(r.vehicleId))
+        byPhone.set(r.vehicleId, { schoolId: r.schoolId, points: [] });
+      byPhone.get(r.vehicleId).points.push(p);
+    }
+
+    // Only the selected source of each bus is published
+    const sources = await getTrackingSources([
+      ...byVehicle.keys(),
+      ...byPhone.keys(),
+    ]);
     for (const [vehicleId, { schoolId, points }] of byVehicle)
-      publish(vehicleId, schoolId, points);
+      if (sources.get(vehicleId) !== "PHONE")
+        publish(vehicleId, schoolId, points, "HARDWARE");
+    for (const [vehicleId, { schoolId, points }] of byPhone)
+      if (sources.get(vehicleId) === "PHONE")
+        publish(vehicleId, schoolId, points, "PHONE");
   } catch (err) {
     console.error("[liveTracking] tick failed:", err.message);
   } finally {

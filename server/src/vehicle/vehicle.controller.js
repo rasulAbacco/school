@@ -15,9 +15,11 @@
 // ═══════════════════════════════════════════════════════════════════════════════
 
 import { prisma } from "../config/db.js";
+import { staffSchoolWhere } from "../fleet/fleet.scope.js";
 import {
   normalizeRegNo,
   getLatestPoint,
+  getPointsBetween,
   subscribeSchool,
   openSseStream,
   buildLiveRows,
@@ -36,21 +38,22 @@ import {
 } from "./routeEta.service.js";
 import { getRoadGeometry } from "./roadRouting.service.js";
 
-const getUniversityId = (req) => req.user?.universityId || null;
+// Super Admin → all schools of the university, Admin → only their own school
+const schoolScope = (req) => staffSchoolWhere(req.user);
 
 async function findOwnedVehicle(req, id) {
-  const universityId = getUniversityId(req);
-  if (!universityId) return null;
+  const school = schoolScope(req);
+  if (!school) return null;
   return prisma.schoolVehicle.findFirst({
-    where: { id, school: { universityId } },
+    where: { id, school },
   });
 }
 
 async function schoolBelongsToUser(req, schoolId) {
-  const universityId = getUniversityId(req);
-  if (!universityId || !schoolId) return false;
+  const scope = schoolScope(req);
+  if (!scope || !schoolId) return false;
   const school = await prisma.school.findFirst({
-    where: { id: schoolId, universityId },
+    where: { AND: [{ id: schoolId }, scope] },
     select: { id: true },
   });
   return !!school;
@@ -62,13 +65,13 @@ async function schoolBelongsToUser(req, schoolId) {
 export const getVehicles = async (req, res) => {
   try {
     const { schoolId, includeInactive } = req.query;
-    const universityId = getUniversityId(req);
-    if (!universityId)
+    const school = schoolScope(req);
+    if (!school)
       return res
         .status(400)
         .json({ success: false, message: "universityId missing" });
 
-    const where = { school: { universityId } };
+    const where = { school };
     if (schoolId) where.schoolId = schoolId;
     if (includeInactive !== "true") where.isActive = true;
 
@@ -93,6 +96,7 @@ export const getVehicles = async (req, res) => {
       vehicleName: v.vehicleName,
       vehicleType: v.vehicleType,
       deviceId: v.deviceId,
+      trackingSource: v.trackingSource,
       isActive: v.isActive,
       createdAt: v.createdAt,
       latestLocation: latest[i],
@@ -255,30 +259,31 @@ export const getVehicleHistory = async (req, res) => {
       2000,
     );
 
-    const where = { schoolVehicleId: vehicle.id };
-    if (from || to) {
-      where.recordedAt = {};
-      if (from) where.recordedAt.gte = new Date(from);
-      if (to) where.recordedAt.lte = new Date(to);
-    }
-
-    const locations = await prisma.vehicleLocation.findMany({
-      where,
-      orderBy: { recordedAt: "desc" },
-      take: limit,
-      select: {
-        id: true,
-        latitude: true,
-        longitude: true,
-        speed: true,
-        bearing: true,
-        status: true,
-        ignitionStatus: true,
-        address: true,
-        gpsTimestamp: true,
-        recordedAt: true,
-      },
+    // Same data the maps used: follows the GPS source selected at that time
+    const end = to ? new Date(to) : new Date();
+    const start = from
+      ? new Date(from)
+      : new Date(end.getTime() - 30 * 24 * 60 * 60 * 1000);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()))
+      return res
+        .status(400)
+        .json({ success: false, message: "Invalid from / to date" });
+    const points = await getPointsBetween(vehicle, start, end, {
+      limit,
+      newest: true,
     });
+    const locations = points.reverse().map((p) => ({
+      latitude: p.latitude,
+      longitude: p.longitude,
+      speed: p.speed,
+      bearing: p.bearing,
+      status: p.status,
+      ignitionStatus: p.ignitionStatus,
+      address: p.address,
+      gpsTimestamp: p.ts,
+      recordedAt: p.recordedAt,
+      source: p.source,
+    }));
 
     return res.json({
       success: true,
@@ -298,13 +303,13 @@ export const getVehicleHistory = async (req, res) => {
 export const getAllVehiclesLive = async (req, res) => {
   try {
     const { schoolId } = req.query;
-    const universityId = getUniversityId(req);
-    if (!universityId)
+    const school = schoolScope(req);
+    if (!school)
       return res
         .status(400)
         .json({ success: false, message: "universityId missing" });
 
-    const where = { school: { universityId }, isActive: true };
+    const where = { school, isActive: true };
     if (schoolId) where.schoolId = schoolId;
 
     const vehicles = await prisma.schoolVehicle.findMany({
@@ -561,12 +566,11 @@ export const getRoutesForStopPriority = async (req, res) => {
 // The array order IS the priority: first = stop 1 of the morning pickup.
 export const saveRouteStopPriority = async (req, res) => {
   try {
-    const universityId = getUniversityId(req);
     const route = await prisma.transportRoute.findFirst({
       where: {
         id: req.params.routeId,
         deletedAt: null,
-        school: { universityId },
+        school: schoolScope(req),
       },
       select: {
         id: true,

@@ -43,6 +43,7 @@ import {
   Info,
 } from "lucide-react";
 import LiveBusMap from "../../shared/liveTracking/LiveBusMap";
+import SourceBadge from "../../shared/liveTracking/SourceBadge";
 import StopEtaTimeline, {
   buildMapStops,
   stopNumbers,
@@ -54,7 +55,8 @@ import {
   API_URL,
   fetchJson,
   openLiveStream,
-  applyLivePoints,
+  applyLiveUpdate,
+  isStalePoint,
   tsOf,
   formatAge,
   formatClock,
@@ -66,7 +68,6 @@ import {
 
 const BASE = `${API_URL}/api/parent/vehicle-tracking`;
 const FALLBACK_POLL_MS = 15 * 1000;
-const STALE_SEC = 180;
 
 const q = (params) => {
   const p = new URLSearchParams();
@@ -201,16 +202,16 @@ export default function BusTracking() {
                     id: data.vehicle.id,
                     regNo: data.vehicle.regNo,
                     vehicleType: data.vehicle.vehicleType,
+                    trackingSource: data.trackingSource,
                     initialTrail: data.trail || [],
                     point: null,
                   }
                 : prev;
-            return data.location
-              ? applyLivePoints(base, [data.location], {
-                  latestExtra: data.location,
-                  jump: full,
-                })
-              : base;
+            return applyLiveUpdate(
+              base,
+              { trackingSource: data.trackingSource, latest: data.location },
+              { jump: full },
+            );
           });
           if (full) setFitKey(`${data.vehicle.id}-${Date.now()}`);
         } else setBus(null);
@@ -257,11 +258,7 @@ export default function BusTracking() {
         if (payload?.serverTime) updateSkew(payload.serverTime);
         if (event !== "location" || payload?.vehicleId !== vehicleId) return;
         setBus((prev) =>
-          prev
-            ? applyLivePoints(prev, payload.path || [payload.latest], {
-                latestExtra: payload.latest,
-              })
-            : prev,
+          applyLiveUpdate(prev, payload),
         );
         bumpEta();
       },
@@ -279,7 +276,7 @@ export default function BusTracking() {
   const nowMs = now + skewRef.current;
   const point = bus?.point || null;
   const ageSec = point?.ts ? Math.max(0, (nowMs - tsOf(point)) / 1000) : null;
-  const stale = !point || ageSec > STALE_SEC;
+  const stale = isStalePoint(bus, ageSec);
   const moving =
     !stale && (point?.status === "MOVING" || (point?.speed || 0) > 3);
 
@@ -579,6 +576,24 @@ export default function BusTracking() {
               legend
               height="clamp(340px, 58vh, 640px)"
             />
+            {bus && (
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 10,
+                  flexWrap: "wrap",
+                  fontSize: 12.5,
+                  color: stale ? "#B45309" : "#166534",
+                  fontWeight: 600,
+                }}
+              >
+                <SourceBadge source={bus.trackingSource} />
+                {point
+                  ? `${stale ? "Offline" : "Live"} · updated ${formatAge(ageSec)}`
+                  : "Waiting for the bus location"}
+              </div>
+            )}
             {info.message && (
               <div
                 style={{
@@ -613,9 +628,14 @@ export default function BusTracking() {
                   size={15}
                   style={{ flexShrink: 0, marginTop: 1 }}
                 />
-                Last GPS signal was {formatAge(ageSec)}. The bus may be parked
-                or in a low-network area — the map updates as soon as it
-                reconnects.
+                <span>
+                  This is the last known position, not live (last signal{" "}
+                  {formatAge(ageSec)}).{" "}
+                  {bus.trackingSource === "PHONE"
+                    ? "The trip may have ended or not started yet, or the driver's phone has no network."
+                    : "The bus may be parked or in a low-network area."}{" "}
+                  The map updates by itself.
+                </span>
               </div>
             )}
             <div style={{ fontSize: 11.5, color: "#9CA3AF" }}>

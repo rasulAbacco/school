@@ -33,9 +33,11 @@ import {
   normalizeRegNo,
   getLatestPoint,
   getTrail,
+  getActiveTrips,
   subscribeVehicle,
   openSseStream,
 } from "../../vehicle/liveTracking.service.js";
+import { getTrackingSource } from "../../vehicle/trackingSource.service.js";
 import {
   computeVehicleEta,
   computeTripHistory,
@@ -250,7 +252,10 @@ export const getChildBusLocation = async (req, res) => {
       ctx.route.id,
     );
 
-    const [location, trail, eta, routeGeometry] = await Promise.all([
+    const [trackingSource, trips, location, trail, eta, routeGeometry] =
+      await Promise.all([
+      ctx.vehicle ? getTrackingSource(ctx.vehicle.id) : null,
+      ctx.vehicle ? getActiveTrips([ctx.vehicle.id]) : null,
       ctx.vehicle ? getLatestPoint(ctx.vehicle).catch(() => null) : null,
       ctx.vehicle
         ? getTrail(ctx.vehicle, { minutes: 30, limit: 300 }).catch(() => [])
@@ -281,6 +286,8 @@ export const getChildBusLocation = async (req, res) => {
         vehicle:
           publicVehicle(ctx.vehicle) ||
           (ctx.route.vehicleNumber ? { regNo: ctx.route.vehicleNumber } : null),
+        trackingSource, // HARDWARE | PHONE
+        driverTripActive: !!trips?.size,
         location,
         trail,
         eta,

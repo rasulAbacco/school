@@ -6,7 +6,9 @@
 //   • a bus marker at the playback position
 
 import React, { useEffect, useMemo, useRef } from "react";
-import { MapContainer, TileLayer, Polyline, Marker, Tooltip, useMap } from "react-leaflet";
+import { MapContainer, Polyline, Marker, Tooltip, useMap } from "react-leaflet";
+import BaseMap from "./BaseMap";
+import "./markers.css";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { stopNumberIcon, flagIcon, StopTooltipBody } from "./LiveBusMap";
@@ -94,10 +96,7 @@ export default function TripHistoryMap({ history, playIdx = null, myStopId = nul
           align-items: center; justify-content: center; box-shadow: 0 0 0 3px #fff, 0 3px 10px rgba(15,23,42,.35); }
       `}</style>
       <MapContainer center={center} zoom={14} style={{ height, width: "100%" }}>
-        <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-        />
+        <BaseMap />
         <FitTo fitKey={fitKey} points={fitPoints} />
 
         {plannedLine.length > 1 && (
