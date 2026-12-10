@@ -1,0 +1,10 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">School Bus Driver</string>
+    <string name="title_activity_main">School Bus Driver</string>
+    <string name="package_name">com.abacco.busdriver</string>
+    <string name="custom_url_scheme">com.abacco.busdriver</string>
+    <!-- Notification of a running trip -->
+    <string name="capacitor_background_geolocation_notification_icon">drawable/ic_bus</string>
+    <string name="capacitor_background_geolocation_notification_color">#14213D</string>
+</resources>

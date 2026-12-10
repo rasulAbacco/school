@@ -41,12 +41,13 @@ import React, {
 } from "react";
 import {
   MapContainer,
-  TileLayer,
   useMap,
   Polyline,
   Marker,
   Tooltip,
 } from "react-leaflet";
+import BaseMap from "./BaseMap";
+import "./markers.css";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { distanceMeters, bearingDeg, tsOf } from "./liveTracking";
@@ -57,6 +58,9 @@ const MAX_GAP_MS = 150 * 1000; // longer gap → snap
 const MAX_JUMP_M = 3000; // bigger jump → snap
 const MAX_ANIM_MS = 65 * 1000;
 const MIN_ANIM_MS = 700;
+const SWITCH_ANIM_MS = 1500; // glide to the other GPS source after a switch
+const HOLD_M = 12; // parked bus: ignore GPS drift smaller than this
+const TURN_MS = 350; // how quickly the arrow turns to a new direction
 const TRAIL_MAX = 400;
 const TRAIL_REDRAW_MS = 250;
 
@@ -109,6 +113,7 @@ function AnimatedVehicleMarker({
   const lastTsRef = useRef(0);
   const rafRef = useRef(null);
   const seqRef = useRef(null);
+  const pendingRef = useRef([]); // points received but not driven through yet
 
   const setHeading = (deg, moving) => {
     const el = markerRef.current?.getElement();
@@ -132,6 +137,14 @@ function AnimatedVehicleMarker({
     markerRef.current?.setLatLng([lat, lng]);
     setHeading(posRef.current.bearing, moving);
     onFrame?.(vehicle.id, lat, lng);
+  };
+
+  /** Turn towards `target` the short way round, a bit on every frame. */
+  const turnTowards = (target, dtMs) => {
+    const cur = posRef.current?.bearing ?? 0;
+    if (!Number.isFinite(target)) return cur;
+    const diff = ((((target - cur) % 360) + 540) % 360) - 180;
+    return cur + diff * (1 - Math.exp(-dtMs / TURN_MS));
   };
 
   // Create marker + trail once
@@ -220,7 +233,9 @@ function AnimatedVehicleMarker({
       lng: endPt.lng,
       bearing: 0,
     };
-    const waypoints = [from, ...pts];
+    // Still driving towards earlier points? Finish those first, so the bus
+    // follows the road instead of cutting the corner.
+    const waypoints = [from, ...pendingRef.current, ...pts];
 
     const cum = [0];
     for (let i = 1; i < waypoints.length; i++)
@@ -229,20 +244,31 @@ function AnimatedVehicleMarker({
     const gapMs = prevTs && endPt.ts ? endPt.ts - prevTs : 0;
     const moving = (endPt.speed || 0) > 3 || total > 15;
 
+    // Parked: GPS wanders a few metres. Keep the bus and its arrow still.
+    if (
+      !motion.jump &&
+      !motion.switched &&
+      (endPt.speed || 0) <= 3 &&
+      distanceMeters(from, endPt) < HOLD_M
+    ) {
+      if (!pendingRef.current.length) setHeading(from.bearing, false);
+      return;
+    }
+
     cancelAnimationFrame(rafRef.current);
     const trail = trailRef.current;
     const base = trail ? trail.getLatLngs().map((ll) => [ll.lat, ll.lng]) : [];
 
     const snap =
       motion.jump ||
-      !gapMs ||
-      gapMs > MAX_GAP_MS ||
+      (!motion.switched && (!gapMs || gapMs > MAX_GAP_MS)) ||
       total > MAX_JUMP_M ||
       total < 1 ||
       document.hidden ||
       prefersReducedMotion();
 
     if (snap) {
+      pendingRef.current = [];
       const b = Number.isFinite(endPt.bearing)
         ? endPt.bearing
         : total > 5
@@ -256,10 +282,17 @@ function AnimatedVehicleMarker({
       return;
     }
 
-    // Spread the movement over the real GPS gap (slightly less, so we arrive
-    // just before the next point comes in).
-    const duration = Math.min(MAX_ANIM_MS, Math.max(MIN_ANIM_MS, gapMs * 0.95));
+    // Spread the movement over the real GPS gap. For frequent points take a
+    // little longer than the gap, so the next one arrives while the bus is still
+    // moving: no stop-and-go when the network is a bit late.
+    const duration = motion.switched
+      ? SWITCH_ANIM_MS
+      : Math.min(
+          MAX_ANIM_MS,
+          Math.max(MIN_ANIM_MS, gapMs * (gapMs < 20000 ? 1.15 : 0.95)),
+        );
     const start = performance.now();
+    let lastFrame = start;
     let lastTrailDraw = 0;
 
     const frame = (now) => {
@@ -273,14 +306,17 @@ function AnimatedVehicleMarker({
       const k = segLen > 0 ? (d - cum[i - 1]) / segLen : 1;
       const lat = a.lat + (b.lat - a.lat) * k;
       const lng = a.lng + (b.lng - a.lng) * k;
-      const brg =
-        segLen > 3
+      // Direction of travel; very short hops say nothing about direction
+      const target =
+        segLen > 8
           ? bearingDeg(a, b)
-          : Number.isFinite(b.bearing)
+          : (b.speed || 0) > 5 && Number.isFinite(b.bearing)
           ? b.bearing
-          : posRef.current?.bearing;
+          : undefined;
 
-      placeAt(lat, lng, brg, moving);
+      placeAt(lat, lng, turnTowards(target, now - lastFrame), moving);
+      lastFrame = now;
+      pendingRef.current = t < 1 ? waypoints.slice(i) : [];
 
       if (trail && (now - lastTrailDraw > TRAIL_REDRAW_MS || t === 1)) {
         lastTrailDraw = now;
@@ -609,43 +645,6 @@ export default function LiveBusMap({
         .leaflet-tile-container, .leaflet-map-pane svg, .leaflet-map-pane canvas,
         .leaflet-zoom-box, .leaflet-image-layer, .leaflet-layer { z-index: auto !important; }
         .leaflet-control-container .leaflet-top, .leaflet-control-container .leaflet-bottom { z-index: 400 !important; }
-
-        .lb-veh-wrap, .lb-stop-wrap { background: transparent; border: 0; }
-        .lb-veh { position: relative; width: 46px; height: 46px; }
-        .lb-badge { position: absolute; inset: 9px; border-radius: 50%; background: var(--c);
-          display: flex; align-items: center; justify-content: center;
-          box-shadow: 0 0 0 3px #fff, 0 2px 8px rgba(15,23,42,.35); }
-        .lb-heading { position: absolute; inset: 0; transition: transform .35s linear; opacity: 0; }
-        .lb-heading span { position: absolute; left: 50%; top: -2px; margin-left: -7px;
-          border-left: 7px solid transparent; border-right: 7px solid transparent; border-bottom: 11px solid var(--c); }
-        .lb-veh.is-moving .lb-heading { opacity: 1; }
-        .lb-pulse { position: absolute; inset: 9px; border-radius: 50%; background: var(--c); opacity: 0; }
-        .lb-veh.is-moving .lb-pulse { animation: lbPulse 2s ease-out infinite; }
-        .is-stale .lb-badge { background: #9CA3AF; }
-        .is-stale .lb-heading span { border-bottom-color: #9CA3AF; }
-        .is-stale .lb-pulse { animation: none !important; }
-        @keyframes lbPulse { 0% { transform: scale(1); opacity: .45 } 100% { transform: scale(2.3); opacity: 0 } }
-        .lb-label { font: 700 11px system-ui, sans-serif; padding: 2px 6px; border-radius: 6px; }
-        .lb-stopnum-wrap, .lb-flag-wrap { background: transparent; border: 0; }
-        .lb-stopnum { box-sizing: border-box; border: 2.5px solid; border-radius: 50%;
-          display: flex; align-items: center; justify-content: center;
-          font: 800 11px/1 system-ui, sans-serif; box-shadow: 0 2px 6px rgba(15,23,42,.35); cursor: pointer; }
-        .lb-school { width: 32px; height: 32px; border-radius: 9px; border: 2.5px solid #fff; box-sizing: border-box;
-          display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 8px rgba(15,23,42,.4); cursor: pointer; }
-        .lb-school.is-next { animation: lbStopPulse 1.8s ease-in-out infinite; }
-        .lb-flag-school { background: #1E1B4B; color: #fff; border-color: #1E1B4B; bottom: 22px; }
-        .lb-stopnum.is-next { animation: lbStopPulse 1.8s ease-in-out infinite; }
-        @keyframes lbStopPulse { 0%,100% { box-shadow: 0 0 0 0 rgba(79,70,229,.45), 0 2px 6px rgba(15,23,42,.35) } 50% { box-shadow: 0 0 0 8px rgba(79,70,229,0), 0 2px 6px rgba(15,23,42,.35) } }
-        .lb-flag { position: absolute; left: 0; bottom: 16px; transform: translateX(-50%); white-space: nowrap;
-          font: 700 11px system-ui, sans-serif; padding: 3px 8px; border-radius: 8px; pointer-events: none;
-          box-shadow: 0 2px 6px rgba(15,23,42,.25); }
-        .lb-flag::after { content: ""; position: absolute; left: 50%; top: 100%; margin-left: -5px;
-          border: 5px solid transparent; border-top-color: inherit; }
-        .lb-flag-next { background: #4F46E5; color: #fff; border-color: #4F46E5; }
-        .lb-flag-mine { background: #16A34A; color: #fff; border-color: #16A34A; bottom: 22px; }
-        .lb-flag-at { background: #F59E0B; color: #fff; border-color: #F59E0B; }
-        .leaflet-tooltip.lb-stop-tip { border-radius: 10px; padding: 8px 10px; border: 0; box-shadow: 0 4px 16px rgba(15,23,42,.2); }
-        @media (prefers-reduced-motion: reduce) { .lb-pulse { animation: none !important; } .lb-heading { transition: none; } }
       `}</style>
 
       <MapContainer
@@ -654,10 +653,7 @@ export default function LiveBusMap({
         style={{ height, width: "100%" }}
         zoomControl
       >
-        <TileLayer
-          attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-          url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-        />
+        <BaseMap />
         <MapBridge onReady={setMap} />
         <FitOnKey
           fitKey={fitKey}

@@ -305,6 +305,53 @@ export function applyLivePoints(
   };
 }
 
+/** Phones report every few seconds, hardware up to once a minute. */
+export const staleAfterSec = (v) => (v?.trackingSource === "PHONE" ? 60 : 180);
+
+/** True when the shown position must not be presented as live. */
+export const isStalePoint = (v, ageSec) =>
+  !v?.point ||
+  !!v.waitingForSource ||
+  ageSec === null ||
+  ageSec > staleAfterSec(v);
+
+/**
+ * Apply a stream event (or a snapshot row as { trackingSource, latest }).
+ * Handles the Hardware ↔ Phone switch: the marker stays where it is and then
+ * glides to the new source, even if that source's point is a little older.
+ */
+export function applyLiveUpdate(prev, payload, opts = {}) {
+  if (!prev) return prev;
+  const { latest } = payload;
+  const path = payload.path || (latest ? [latest] : []);
+  const trackingSource = payload.trackingSource || prev.trackingSource;
+  const switched =
+    !!payload.sourceChanged ||
+    !!prev.waitingForSource ||
+    (!!prev.trackingSource && trackingSource !== prev.trackingSource);
+
+  if (!switched)
+    return {
+      ...applyLivePoints(prev, path, { ...opts, latestExtra: latest }),
+      trackingSource,
+    };
+  // Nothing from the new source yet: keep the last position, shown as not live
+  if (!path.length)
+    return { ...prev, trackingSource, waitingForSource: !!prev.point };
+
+  const next = applyLivePoints(
+    { ...prev, point: prev.point && { ...prev.point, ts: null } },
+    path,
+    { ...opts, latestExtra: latest },
+  );
+  return {
+    ...next,
+    trackingSource,
+    waitingForSource: false,
+    motion: next.motion && { ...next.motion, switched: true },
+  };
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Geo helpers
 // ─────────────────────────────────────────────────────────────────────────────

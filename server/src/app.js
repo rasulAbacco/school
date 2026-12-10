@@ -18,6 +18,9 @@ import busHeadRoutes, {
   busHeadPortalRouter,
 } from "./busHead/busHead.routes.js";
 
+import driverRoutes from "./driver/driver.routes.js";
+import fleetRoutes from "./fleet/fleet.routes.js";
+
 import noAuthRoutes from "./no_auth_endpoints/noAuthRoutes.js";
 import { globalLimiter } from "./middlewares/rateLimiter.js";
 import errorHandler from "./middlewares/errorMiddleware.js";
@@ -122,6 +125,7 @@ const corsOptions = {
     "X-App-Version",
     "X-Client-Version",
     "X-Client-Type",
+    "X-Trip-Id",
 
     // Ngrok
     "ngrok-skip-browser-warning",
@@ -240,6 +244,10 @@ app.use("/api/bus-heads", busHeadRoutes);
 app.use("/api/auth/bus-head", busHeadAuthRouter);
 
 app.use("/api/bus-head", busHeadPortalRouter);
+
+app.use("/api/driver", driverRoutes); // driver app
+
+app.use("/api/fleet", fleetRoutes); // ERP: drivers + GPS source switch
 
 // ============================================================
 // RATE LIMITER

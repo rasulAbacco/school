@@ -1,34 +1,8 @@
-import React from "react";
-import TrackingMap from "./TrackingMap";
+// client/src/admin/pages/tracking/TrackingPage.jsx
+// Same live map, GPS source switch and driver management as the Super Admin.
+// The server limits everything to the admin's own school.
+import VehicleManagement from "../../../superAdmin/pages/VehicleTracking/VehicleManagement";
 
-const TrackingPage = () => {
-  return (
-    // ✅ Page takes full viewport minus navbar
-   <div
-      className="w-full p-4 bg-gray-100 relative z-0"
-      style={{ height: "calc(100vh - 80px)" }}
-    >
-      <div
-        className="
-          w-full
-          h-full
-          rounded-2xl
-          overflow-hidden
-          border
-          border-gray-200
-          shadow-sm
-          bg-white
-          relative
-          z-0
-        "
-      >
-        {/* ✅ TrackingMap must get explicit 100% height from parent */}
-        <div style={{ width: "100%", height: "100%" }}>
-          <TrackingMap />
-        </div>
-      </div>
-    </div>
-  );
-};
-
-export default TrackingPage;
+export default function TrackingPage() {
+  return <VehicleManagement />;
+}

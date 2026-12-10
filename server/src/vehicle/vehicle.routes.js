@@ -2,6 +2,7 @@
 
 import express from "express";
 import { requireAuth } from "../middlewares/auth.middleware.js";
+import { requireTransportStaff } from "../fleet/fleet.scope.js";
 import {
   getVehicles,
   addVehicle,
@@ -20,7 +21,8 @@ import {
 
 const router = express.Router();
 
-router.use(requireAuth);
+// Admin / Super Admin only. Parents and Bus Heads have their own endpoints.
+router.use(requireAuth, requireTransportStaff);
 
 // ── Live (static paths first so they never collide with /:id) ────────────────
 router.get("/live-all", getAllVehiclesLive); // ?schoolId=&trail=1  snapshot

@@ -39,6 +39,7 @@ import {
   Route,
 } from "lucide-react";
 import VehicleMap from "./VehicleMap";
+import SourceBadge from "../../../shared/liveTracking/SourceBadge";
 import StopEtaTimeline, {
   buildMapStops,
 } from "../../../shared/liveTracking/StopEtaTimeline";
@@ -48,6 +49,8 @@ import {
   fetchJson,
   openLiveStream,
   applyLivePoints,
+  applyLiveUpdate,
+  isStalePoint,
   tsOf,
   formatAge,
   formatClock,
@@ -57,7 +60,6 @@ import {
 
 const BASE = `${API_URL}/api/vehicles`;
 const FALLBACK_POLL_MS = 15 * 1000;
-const STALE_SEC = 180;
 
 const qs = (params) => {
   const p = new URLSearchParams();
@@ -298,11 +300,7 @@ function VehicleCard({
         >
           <Clock size={11} /> {loc ? formatAge(ageSec) : "—"}
         </span>
-        {loc?.source === "device" && (
-          <span style={{ fontSize: 11, color: "#0891B2", fontWeight: 600 }}>
-            Direct GPS
-          </span>
-        )}
+        <SourceBadge source={vehicle.trackingSource} />
       </div>
 
       <NextStopLine eta={eta} nowMs={nowMs} />
@@ -391,7 +389,9 @@ function VehicleCard({
             fontSize: 13,
           }}
         >
-          No location yet. Waiting for the first GPS signal.
+          {vehicle.trackingSource === "PHONE"
+            ? "No location yet. The driver has not started a trip."
+            : "No location yet. Waiting for the first GPS signal."}
         </div>
       )}
 
@@ -542,6 +542,7 @@ export default function LiveTrackingTab({
           vehicleType: v.vehicleType,
           schoolId: v.schoolId,
           schoolName: v.schoolName,
+          trackingSource: v.trackingSource,
         });
 
         if (full) {
@@ -565,11 +566,10 @@ export default function LiveTrackingTab({
                 initialTrail: [],
                 point: null,
               };
-              next[v.id] = v.location
-                ? applyLivePoints(base, [v.location], {
-                    latestExtra: v.location,
-                  })
-                : base;
+              next[v.id] = applyLiveUpdate(base, {
+                trackingSource: v.trackingSource,
+                latest: v.location,
+              });
             }
             return next;
           });
@@ -618,13 +618,7 @@ export default function LiveTrackingTab({
           if (!cur) return prev;
           return {
             ...prev,
-            [payload.vehicleId]: applyLivePoints(
-              cur,
-              payload.path || [payload.latest],
-              {
-                latestExtra: payload.latest,
-              },
-            ),
+            [payload.vehicleId]: applyLiveUpdate(cur, payload),
           };
         });
         if (unknown) {
@@ -688,10 +682,7 @@ export default function LiveTrackingTab({
   knownIdsRef.current = new Set(order);
   const staleIds = new Set(
     vehicles
-      .filter((v) => {
-        const a = ageOf(v);
-        return a === null || a > STALE_SEC;
-      })
+      .filter((v) => isStalePoint(v, ageOf(v)))
       .map((v) => v.id),
   );
   const staleKey = [...staleIds].sort().join(",");

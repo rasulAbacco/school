@@ -1120,6 +1120,13 @@ export async function computeVehicleEtaById(vehicleId) {
   return v ? computeVehicleEta(v) : null;
 }
 
+/** Call after the GPS source of one bus is switched. */
+export function invalidateVehicleEta(vehicleId) {
+  for (const cache of [etaCache, historyCache, historyResultCache])
+    for (const key of cache.keys())
+      if (key.startsWith(`${vehicleId}|`)) cache.delete(key);
+}
+
 /** Call after a route / stop is edited so ETAs pick it up immediately. */
 export function invalidateRouteEta(schoolId) {
   if (schoolId) routeCache.delete(schoolId);

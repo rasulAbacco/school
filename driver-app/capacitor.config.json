@@ -1,0 +1,14 @@
+{
+  "appId": "com.abacco.busdriver",
+  "appName": "School Bus Driver",
+  "webDir": "dist",
+  "backgroundColor": "#F4F6FA",
+  "plugins": {
+    "BackgroundGeolocation": {
+      "locationLogSqlite": true
+    },
+    "SystemBars": {
+      "style": "DARK"
+    }
+  }
+}

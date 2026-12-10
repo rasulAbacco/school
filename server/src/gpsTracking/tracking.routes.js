@@ -5,6 +5,7 @@
 
 import express from "express";
 import { requireAuth } from "../middlewares/auth.middleware.js";
+import { requireTransportStaff } from "../fleet/fleet.scope.js";
 import {
   getLatestDeviceLocation,
   getAllDeviceLocations,
@@ -12,7 +13,8 @@ import {
 
 const router = express.Router();
 
-router.use(requireAuth);
+// Devices can be worn by students: only staff, and only their own schools.
+router.use(requireAuth, requireTransportStaff);
 
 // GET all latest devices
 router.get("/all", getAllDeviceLocations);
