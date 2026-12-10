@@ -46,7 +46,7 @@ export const requireDriver = async (req, res, next) => {
       where: { id: claims.id },
       include: {
         school: {
-          select: { id: true, name: true, isDeactivated: true, deletedAt: true },
+          select: { id: true, name: true, phone: true, isDeactivated: true, deletedAt: true },
         },
         vehicle: {
           select: {

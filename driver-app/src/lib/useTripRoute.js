@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { load, save } from "./store";
+import { openTripSafety } from "./safety";
 import { START, advance, furthest } from "./progress";
 
 const RETRY_MS = 20000;
@@ -17,7 +18,8 @@ export function useTripRoute(trip, fix, online) {
     try {
       const { data } = await api("GET", "/trip/route");
       if (data.tripId !== tripId) return;
-      const { progress: seen, ...rest } = data;
+      const { progress: seen, alert, ...rest } = data;
+      openTripSafety(tripId, alert);
       complete.current = !!rest.line || rest.stops.length < 2;
       setRoute((old) => ({ ...rest, line: rest.line || old?.line || null }));
       setProgress((p) => furthest(p, seen));
@@ -31,6 +33,7 @@ export function useTripRoute(trip, fix, online) {
   useEffect(() => {
     if (!tripId) return;
     complete.current = false;
+    openTripSafety(tripId);
     let closed = false;
     (async () => {
       const [r, p] = [await load("tripRoute"), await load("tripProgress")];

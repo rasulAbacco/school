@@ -698,6 +698,7 @@ model Student {
   StudentAward                  StudentAward[]
   liveClassAttendance           LiveClassAttendance[]
   transportAssignments          StudentTransport[]
+  tripMarks                     TripStudent[]
   devices                       Device[]
   assignmentSubmissions         AssignmentSubmission[]
   StudentTutorialRecommendation StudentTutorialRecommendation[]
@@ -4489,6 +4490,8 @@ model DriverTrip {
   endReason      String? // DRIVER | STAFF | TIMEOUT | DEACTIVATED
 
   locations DriverLocation[]
+  students  TripStudent[]
+  alerts    DriverAlert[]
 
   @@index([vehicleId, startedAt])
   @@index([schoolId, startedAt])
@@ -4526,6 +4529,48 @@ model DriverLocation {
   @@index([tripId, recordedAt])
   @@index([recordedAt])
   @@map("driver_locations")
+}
+
+/// What the driver marked for one student on one trip. No row = not marked.
+model TripStudent {
+  id        String     @id @default(uuid())
+  tripId    String
+  trip      DriverTrip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  studentId String
+  student   Student    @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  schoolId  String
+  stopId    String?
+  status    String // BOARDED (morning) | DROPPED (evening) | ABSENT
+  markedAt  DateTime // when the driver tapped, also if it was sent later
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+
+  @@unique([tripId, studentId])
+  @@index([studentId, markedAt])
+  @@map("trip_students")
+}
+
+/// SOS from the driver app. Open until resolvedAt is set.
+model DriverAlert {
+  id             String     @id // made on the phone, so sending twice is safe
+  tripId         String
+  trip           DriverTrip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  driverId       String
+  vehicleId      String
+  schoolId       String
+  latitude       Float?
+  longitude      Float?
+  createdAt      DateTime   @default(now())
+  seenAt         DateTime?
+  seenByRole     String?
+  seenById       String?
+  resolvedAt     DateTime?
+  resolvedByRole String? // DRIVER = cancelled by the driver
+  resolvedById   String?
+
+  @@index([schoolId, resolvedAt])
+  @@index([tripId])
+  @@map("driver_alerts")
 }
 
 model VehicleSourceLog {

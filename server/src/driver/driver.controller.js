@@ -9,6 +9,8 @@ import {
   getTripPlan,
   tripProgress,
 } from "../vehicle/routeEta.service.js";
+import { markStudents, studentsOfTrip } from "./driver.students.js";
+import { raiseAlert, cancelAlert, openAlertOf, publicAlert } from "./driver.alert.js";
 import { getRoadGeometry } from "../vehicle/roadRouting.service.js";
 
 const RENEW_BEFORE_SEC = 15 * 24 * 3600;
@@ -157,6 +159,10 @@ export const tripRoute = handle("[driver trip route]", async (req, res) => {
         select: { latitude: true, longitude: true, recordedAt: true },
       })
     : [];
+  const [students, alert] = await Promise.all([
+    studentsOfTrip(trip),
+    openAlertOf(trip.id),
+  ]);
   // The road line comes from another service: never let the map wait for it
   const line = await Promise.race([
     getRoadGeometry(stops.map((s) => ({ latitude: s.lat, longitude: s.lng }))).catch(() => null),
@@ -169,12 +175,43 @@ export const tripRoute = handle("[driver trip route]", async (req, res) => {
       name: plan?.routeName || null,
       stops,
       line,
+      students,
+      alert: publicAlert(alert),
+      schoolPhone: req.driver.school.phone || null,
       progress: tripProgress(
         points.map((p) => ({ lat: p.latitude, lng: p.longitude, t: p.recordedAt.getTime() })),
         stops,
       ),
     },
   });
+});
+
+// POST /api/driver/trip/students { tripId, marks: [{ studentId, status, ago }] } (ago = ms since the tap)
+export const tripStudents = handle("[driver students]", async (req, res) => {
+  const { tripId, marks } = req.body || {};
+  const trip = await tripForUpload(req.driver, tripId);
+  res.json({ success: true, ...(await markStudents(trip, req.driver.vehicle, marks)) });
+});
+
+// POST /api/driver/sos { id, tripId, latitude?, longitude? }
+export const sos = handle("[driver sos]", async (req, res) => {
+  const trip = await tripForUpload(req.driver, req.body?.tripId);
+  res.json({ success: true, data: publicAlert(await raiseAlert(trip, req.body)) });
+});
+
+// GET /api/driver/sos/:id — has the school seen it?
+export const sosStatus = handle("[driver sos status]", async (req, res) => {
+  const alert = await prisma.driverAlert.findFirst({
+    where: { id: req.params.id, driverId: req.driver.id },
+  });
+  if (!alert) throw { status: 404, message: "SOS not found" };
+  res.json({ success: true, data: publicAlert(alert) });
+});
+
+// POST /api/driver/sos/:id/cancel — sent by mistake, or help is no longer needed
+export const sosCancel = handle("[driver sos cancel]", async (req, res) => {
+  await cancelAlert(req.params.id, req.driver.id);
+  res.json({ success: true });
 });
 
 async function tripForUpload(driver, tripId) {

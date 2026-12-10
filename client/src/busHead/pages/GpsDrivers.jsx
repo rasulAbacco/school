@@ -1,6 +1,7 @@
 // client/src/busHead/pages/GpsDrivers.jsx
 // Bus Head: switch the GPS source of each bus and see the drivers.
 import { useEffect, useState } from "react";
+import BoardingPanel from "../../shared/fleet/BoardingPanel";
 import GpsSourcePanel from "../../shared/fleet/GpsSourcePanel";
 import DriversPanel from "../../shared/fleet/DriversPanel";
 import { fleetGet } from "../../shared/fleet/fleetApi";
@@ -35,6 +36,10 @@ export default function GpsDrivers() {
         )}
       </div>
       {error && <Notice>{error}</Notice>}
+      <section style={{ ...card, marginBottom: 16 }}>
+        <h2 style={heading}>Students on bus</h2>
+        <BoardingPanel schoolId={schoolId} showSchoolName={showSchoolName} />
+      </section>
       <section style={{ ...card, marginBottom: 16 }}>
         <h2 style={heading}>GPS source</h2>
         <GpsSourcePanel schoolId={schoolId} showSchoolName={showSchoolName} />

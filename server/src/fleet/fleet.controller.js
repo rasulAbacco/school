@@ -15,7 +15,7 @@ import {
 import { forgetTrackingSource } from "../vehicle/trackingSource.service.js";
 import { invalidateVehicleEta } from "../vehicle/routeEta.service.js";
 
-const handle = (tag, fn) => async (req, res) => {
+export const handle = (tag, fn) => async (req, res) => {
   try {
     await fn(req, res);
   } catch (err) {

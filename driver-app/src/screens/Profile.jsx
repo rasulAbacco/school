@@ -3,6 +3,7 @@ import { ArrowLeft } from "lucide-react";
 import { App as NativeApp } from "@capacitor/app";
 import { api } from "../lib/api";
 import { isNative, openSettings, syncNow, useTracker } from "../lib/tracker";
+import { flushMarks } from "../lib/safety";
 import { t } from "../lib/strings";
 import { Button, Card, Note, Row, Sheet } from "../components/ui";
 
@@ -22,7 +23,7 @@ export default function Profile({ data, onBack, onLoggedOut }) {
     setBusy(true);
     setError("");
     try {
-      await syncNow();
+      await Promise.all([syncNow(), flushMarks(true)]);
       await api("POST", "/logout");
       onLoggedOut();
     } catch (e) {

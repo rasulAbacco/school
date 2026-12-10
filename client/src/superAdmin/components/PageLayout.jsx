@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import Sidebar from './Sidebar';
 import Navbar from './Navbar';
+import SosAlerts from "../../shared/fleet/SosAlerts";
 import { getUser } from "../../auth/storage";
 
 function PageLayout({ children }) {
@@ -29,6 +30,7 @@ function PageLayout({ children }) {
         <Navbar onMenuClick={handleMenuClick} user={user} />
 
         {/* Page Content */}
+        <SosAlerts />
         <main className="flex-1 overflow-y-auto">
           {children}
         </main>

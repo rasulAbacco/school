@@ -54,6 +54,21 @@ const T = {
       message: (v) =>
         `The school bus has arrived at ${v.stop}. Please board now.`,
     },
+    STUDENT_BOARDED: {
+      title: (v) => `${v.student} is on the bus`,
+      message: (v) => `${v.student} boarded the school bus ${v.bus} at ${v.stop} at ${v.time}.`,
+    },
+    STUDENT_DROPPED: {
+      title: (v) => `${v.student} got off the bus`,
+      message: (v) => `${v.student} got off the school bus ${v.bus} at ${v.stop} at ${v.time}.`,
+    },
+    STUDENT_ABSENT: {
+      title: (v) => `${v.student} is not on the bus`,
+      message: (v) =>
+        v.session === "DROP"
+          ? `The driver marked that ${v.student} is not on the school bus ${v.bus} this evening.`
+          : `The driver marked that ${v.student} did not board the school bus ${v.bus} at ${v.stop} this morning.`,
+    },
     TEST: {
       title: () => "Test bus alert",
       message: (v) =>
@@ -98,6 +113,21 @@ const T = {
       title: () => "बस आपके स्टॉप पर है",
       message: (v) =>
         `स्कूल बस ${v.stop} पर पहुँच गई है। कृपया अभी बस में चढ़ें।`,
+    },
+    STUDENT_BOARDED: {
+      title: (v) => `${v.student} बस में है`,
+      message: (v) => `${v.student} ${v.time} ${v.stop} से स्कूल बस ${v.bus} में चढ़े।`,
+    },
+    STUDENT_DROPPED: {
+      title: (v) => `${v.student} बस से उतर गए`,
+      message: (v) => `${v.student} ${v.time} ${v.stop} पर स्कूल बस ${v.bus} से उतर गए।`,
+    },
+    STUDENT_ABSENT: {
+      title: (v) => `${v.student} बस में नहीं है`,
+      message: (v) =>
+        v.session === "DROP"
+          ? `ड्राइवर के अनुसार ${v.student} आज शाम स्कूल बस ${v.bus} में नहीं है।`
+          : `ड्राइवर के अनुसार ${v.student} आज सुबह ${v.stop} से स्कूल बस ${v.bus} में नहीं चढ़े।`,
     },
     TEST: {
       title: () => "टेस्ट बस अलर्ट",
@@ -151,6 +181,21 @@ const T = {
       message: (v) =>
         `స్కూల్ బస్ ${v.stop} వద్దకు చేరుకుంది. దయచేసి ఇప్పుడే బస్ ఎక్కండి.`,
     },
+    STUDENT_BOARDED: {
+      title: (v) => `${v.student} బస్‌లో ఉన్నారు`,
+      message: (v) => `${v.student} ${v.time} కు ${v.stop} వద్ద స్కూల్ బస్ ${v.bus} ఎక్కారు.`,
+    },
+    STUDENT_DROPPED: {
+      title: (v) => `${v.student} బస్ దిగారు`,
+      message: (v) => `${v.student} ${v.time} కు ${v.stop} వద్ద స్కూల్ బస్ ${v.bus} దిగారు.`,
+    },
+    STUDENT_ABSENT: {
+      title: (v) => `${v.student} బస్‌లో లేరు`,
+      message: (v) =>
+        v.session === "DROP"
+          ? `డ్రైవర్ ప్రకారం ${v.student} ఈ సాయంత్రం స్కూల్ బస్ ${v.bus} లో లేరు.`
+          : `డ్రైవర్ ప్రకారం ${v.student} ఈ ఉదయం ${v.stop} వద్ద స్కూల్ బస్ ${v.bus} ఎక్కలేదు.`,
+    },
     TEST: {
       title: () => "టెస్ట్ బస్ అలర్ట్",
       message: (v) =>
@@ -162,9 +207,10 @@ const T = {
 };
 
 /**
- * @param key   TRIP_STARTED | STOP_DEPARTED | NEXT_ARRIVED | NEXT_LEFT | APPROACHING | ARRIVED | TEST
+ * @param key   TRIP_STARTED | STOP_DEPARTED | NEXT_ARRIVED | NEXT_LEFT | APPROACHING | ARRIVED
+ *              STUDENT_BOARDED | STUDENT_DROPPED | STUDENT_ABSENT | TEST
  * @param lang  en | hi | te
- * @param vars  { bus, stop, prev, mins, session, threshold }
+ * @param vars  { bus, stop, prev, mins, session, threshold, student, time }
  * @returns { title, message, messageEn, lang }
  */
 export function alertText(key, lang, vars) {

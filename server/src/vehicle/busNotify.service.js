@@ -49,7 +49,7 @@ import {
 } from "./busAlertI18n.js";
 import { pushToParent } from "./push.service.js";
 
-const ENABLED = process.env.BUS_NOTIFY_ENABLED !== "0";
+export const ENABLED = process.env.BUS_NOTIFY_ENABLED !== "0";
 // 15 s normally; set BUS_NOTIFY_INTERVAL_SEC=3 while testing with the simulator
 const INTERVAL_MS =
   Math.max(2, Number(process.env.BUS_NOTIFY_INTERVAL_SEC || 15)) * 1000;
@@ -178,7 +178,7 @@ export async function getParentLanguages(parentIds) {
 // ─────────────────────────────────────────────────────────────────────────────
 // Who rides this route (and which parents to tell)
 // ─────────────────────────────────────────────────────────────────────────────
-async function ridersForRoute(routeId, session) {
+export async function ridersForRoute(routeId, session) {
   const allowed = session === "DROP" ? ["DROP", "BOTH"] : ["PICKUP", "BOTH"];
   const rows = await prisma.studentTransport.findMany({
     where: {

@@ -13,6 +13,14 @@ export const prisma = new PrismaClient();
 
 const rawPrisma = prisma;
 
+// GPS points arrive every few seconds and stay in the database. One backup
+// file per point would only fill the cloud storage, so they get none.
+const NO_RECORD_BACKUP = new Set([
+  "DeviceLocation",
+  "DriverLocation",
+  "VehicleLocation",
+]);
+
 // ============================================
 // PRISMA MIDDLEWARE
 // ============================================
@@ -69,7 +77,8 @@ prisma.$use(async (params, next) => {
   if (
     ["create", "update", "delete"].includes(
       params.action
-    )
+    ) &&
+    !NO_RECORD_BACKUP.has(params.model)
   ) {
 
     // Snapshot the params/data we need now, synchronously, before we

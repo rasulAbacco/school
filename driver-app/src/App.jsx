@@ -3,6 +3,7 @@ import { App as NativeApp } from "@capacitor/app";
 import { api, loadToken, setToken, whenLoggedOut } from "./lib/api";
 import { load, save } from "./lib/store";
 import { clearNotice, getTracker, initTracker, isNative, locationState, reconcile, stopForLogout, syncNow, useTracker } from "./lib/tracker";
+import { clearSafety, initSafety } from "./lib/safety";
 import { t } from "./lib/strings";
 import { Button, Note } from "./components/ui";
 import Login from "./screens/Login";
@@ -28,6 +29,7 @@ export default function App() {
   const leave = useCallback(async (notice = "") => {
     await setToken(null);
     await stopForLogout();
+    clearSafety();
     await save("myBus", null);
     setData(null);
     setOpenTrip(null);
@@ -60,6 +62,7 @@ export default function App() {
     (async () => {
       const token = await loadToken();
       setData(await load("myBus"));
+      await initSafety();
       await initTracker();
       setLoggedIn(!!token);
       setReady(true);
@@ -76,6 +79,8 @@ export default function App() {
           syncNow();
         }),
         NativeApp.addListener("backButton", () => {
+          // An open sheet on the trip screen closes first (see Trip.jsx)
+          if (!window.dispatchEvent(new Event("app:back", { cancelable: true }))) return;
           if (screenRef.current === "profile") setScreen("home");
           else NativeApp.minimizeApp(); // never close the app during a trip
         }),
