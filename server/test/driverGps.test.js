@@ -12,6 +12,7 @@ Object.assign(process.env, {
   DATABASE_URL: url,
   JWT_SECRET: "test-secret",
   BUS_NOTIFY_ENABLED: "0",
+  ROUTING_DISABLED: "1", // no calls to the public road service
   LIVE_TRACKING_POLL_MS: "500",
   GPS_API_TOKEN: "",
   CLIENT_ORIGIN: "http://localhost:5173",
@@ -266,6 +267,17 @@ test("trip: one per bus, safe to retry", async () => {
   assert.match(other.message, /Ravi/);
   assert.equal((await call("PATCH", `/api/fleet/drivers/${f.driverId}`, { token: f.admin, body: { vehicleId: f.busA2.id } })).status, 409);
   assert.equal((await call("POST", "/api/driver/logout", { token: f.driver })).status, 409);
+});
+
+test("trip map: stops in order and progress, only for the driver's own trip", async () => {
+  const get = (token) => call("GET", "/api/driver/trip/route", { token });
+  assert.equal((await get(f.driver2)).status, 404, "no trip of their own");
+  assert.equal((await get(f.admin)).status, 401);
+  const before = await get(f.driver);
+  assert.equal(before.data.tripId, f.trip);
+  const [first] = before.data.stops; // the school may follow, if its address was found
+  assert.deepEqual([first.name, first.lat, first.lng], ["Stop 1", 14.68, 77.6]);
+  assert.deepEqual(before.data.progress, { next: 0, at: -1 });
 });
 
 test("phone points are stored but hidden while HARDWARE is selected", async () => {

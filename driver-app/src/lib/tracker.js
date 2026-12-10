@@ -18,7 +18,7 @@ const SYNC_MS = 10000;
 // ── State shown on the screens ───────────────────────────────────────────────
 let state = {
   trip: null, // { id, session, startedAt, bus } while tracking
-  fix: null, // { at, accuracy, simulated }
+  fix: null, // { at, lat, lng, speed (m/s), bearing, accuracy, simulated }
   lastSentAt: null,
   pending: 0,
   online: navigator.onLine,
@@ -35,6 +35,7 @@ export const getTracker = () => state;
 export const clearNotice = () => set({ notice: null });
 
 let lastFix = null; // newest location of this trip
+let endedId = null; // ended here; an answer already on its way may still call it running
 
 // ── Permissions ──────────────────────────────────────────────────────────────
 /** "granted" | "denied" | "ask" | "off" (location switched off on the phone) */
@@ -62,7 +63,17 @@ export const openSettings = () => BackgroundGeolocation.openSettings().catch(() 
 const onLocation = (loc, error) => {
   if (error || !loc) return;
   lastFix = loc;
-  set({ fix: { at: Date.now(), accuracy: loc.accuracy, simulated: !!loc.simulated } });
+  set({
+    fix: {
+      at: Date.now(),
+      lat: loc.latitude,
+      lng: loc.longitude,
+      speed: loc.speed,
+      bearing: loc.bearing,
+      accuracy: loc.accuracy,
+      simulated: !!loc.simulated,
+    },
+  });
 };
 
 async function startService(trip) {
@@ -134,6 +145,7 @@ async function stopTracking(notice) {
 export async function endTrip() {
   const { trip } = state;
   if (!trip) return;
+  endedId = trip.id;
   await save("pendingEnd", { tripId: trip.id, ...here() });
   await stopTracking(null);
   const sent = await flushEnd().then(() => true, () => false);
@@ -164,7 +176,7 @@ export async function reconcile(serverTrip) {
     return null;
   }
   if (state.trip && state.trip.id !== serverTrip?.id) await stopTracking(t("tripClosedBySchool"));
-  return serverTrip && !state.trip ? serverTrip : null;
+  return serverTrip && !state.trip && serverTrip.id !== endedId ? serverTrip : null;
 }
 export const continueTrip = (trip, bus) =>
   beginTracking({ id: trip.id, session: trip.session, startedAt: trip.startedAt, bus });
@@ -173,7 +185,7 @@ export const continueTrip = (trip, bus) =>
 export async function stopForLogout() {
   await stopTracking(null);
   if (isNative) await BackgroundGeolocation.clearLocationLog().catch(() => {});
-  await Promise.all(["trips", "pendingEnd"].map((k) => save(k, null)));
+  await Promise.all(["trips", "pendingEnd", "tripRoute", "tripProgress"].map((k) => save(k, null)));
   lastFix = null;
   set({ pending: 0, lastSentAt: null });
 }

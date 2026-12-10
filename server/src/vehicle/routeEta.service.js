@@ -1379,6 +1379,18 @@ export async function getTripPlan(vehicle, { routeId, session } = {}) {
       isSchool: !!s.isSchool,
       lat: s.lat,
       lng: s.lng,
+      landmark: s.landmark,
+      time: s.scheduledTime,
     })),
   };
+}
+
+/**
+ * How far along its stops a trip is, from its own GPS points.
+ * @param points [{ lat, lng, t }] oldest → newest   @param stops [{ lat, lng }]
+ * @returns { next, at } next stop to reach; stop the bus is standing at, or -1
+ */
+export function tripProgress(points, stops) {
+  const { next, inside } = matchVisits(points, stops);
+  return { next, at: inside };
 }

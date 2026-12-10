@@ -7,10 +7,13 @@ import { activeTripOf, closeTrip, publicTrip, startTrip } from "./driver.trip.js
 import {
   findRouteForVehicle,
   getTripPlan,
+  tripProgress,
 } from "../vehicle/routeEta.service.js";
+import { getRoadGeometry } from "../vehicle/roadRouting.service.js";
 
 const RENEW_BEFORE_SEC = 15 * 24 * 3600;
 const LATE_SYNC_MS = 48 * 60 * 60 * 1000; // offline points accepted this long after a trip
+const LINE_WAIT_MS = 4000;
 const DUMMY_HASH = bcrypt.hashSync("no-such-driver", 10);
 
 const handle = (tag, fn) => async (req, res) => {
@@ -136,6 +139,41 @@ export const tripActive = handle("[driver trip active]", async (req, res) => {
   res.json({
     success: true,
     data: publicTrip(await activeTripOf(req.driver.id)),
+  });
+});
+
+// GET /api/driver/trip/route — what the map of the running trip shows: the stops
+// in travel order, the line along the roads, and how far the bus has come
+export const tripRoute = handle("[driver trip route]", async (req, res) => {
+  const trip = await activeTripOf(req.driver.id);
+  if (!trip) throw { status: 404, code: "TRIP_NOT_FOUND", message: "No trip is running" };
+  const bus = req.driver.vehicle;
+  const plan = bus && (await getTripPlan(bus, { session: trip.session }));
+  const stops = plan?.stops || [];
+  const points = stops.length
+    ? await prisma.driverLocation.findMany({
+        where: { tripId: trip.id, rejectReason: null },
+        orderBy: { recordedAt: "asc" },
+        select: { latitude: true, longitude: true, recordedAt: true },
+      })
+    : [];
+  // The road line comes from another service: never let the map wait for it
+  const line = await Promise.race([
+    getRoadGeometry(stops.map((s) => ({ latitude: s.lat, longitude: s.lng }))).catch(() => null),
+    new Promise((r) => setTimeout(() => r(null), LINE_WAIT_MS)),
+  ]);
+  res.json({
+    success: true,
+    data: {
+      tripId: trip.id,
+      name: plan?.routeName || null,
+      stops,
+      line,
+      progress: tripProgress(
+        points.map((p) => ({ lat: p.latitude, lng: p.longitude, t: p.recordedAt.getTime() })),
+        stops,
+      ),
+    },
   });
 });
 

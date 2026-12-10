@@ -1,8 +1,14 @@
-import { useEffect, useState } from "react";
+import { Component, Suspense, lazy, useEffect, useState } from "react";
 import { Device } from "@capacitor/device";
+import { KeepAwake } from "@capacitor-community/keep-awake";
+import { Info } from "lucide-react";
 import { endTrip, isNative, resumeService, useTracker } from "../lib/tracker";
+import { distance } from "../lib/progress";
+import { useTripRoute } from "../lib/useTripRoute";
 import { ago, t } from "../lib/strings";
-import { Button, Card, Note, Row, Sheet } from "../components/ui";
+import { Button, Note, Row, Sheet } from "../components/ui";
+
+const TripMap = lazy(() => import("../components/TripMap")); // large, so only when needed
 
 const clock = (iso) =>
   new Date(iso).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true });
@@ -10,12 +16,26 @@ const duration = (iso) => {
   const min = Math.max(0, Math.floor((Date.now() - new Date(iso)) / 60000));
   return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`;
 };
+const away = (m) =>
+  m < 1000 ? t("metresAway", { n: Math.round(m / 10) * 10 }) : t("kmAway", { n: (m / 1000).toFixed(1) });
 
-export default function Trip({ data, loc }) {
+// A map problem must never take the End trip button away
+class MapGuard extends Component {
+  state = { broken: false };
+  static getDerivedStateFromError = () => ({ broken: true });
+  render() {
+    return this.state.broken ? <NoMap /> : this.props.children;
+  }
+}
+const NoMap = () => <div className="p-5"><Note tone="info">{t("mapFailed")}</Note></div>;
+
+export default function Trip({ loc }) {
   const { trip, fix, lastSentAt, pending, online, notice } = useTracker();
+  const { route, failed, progress } = useTripRoute(trip, fix, online);
   const [battery, setBattery] = useState(null);
-  const [asking, setAsking] = useState(false);
+  const [sheet, setSheet] = useState(null); // null | "details" | "end"
   const [ending, setEnding] = useState(false);
+  const [noMap, setNoMap] = useState(false);
   const [, tick] = useState(0);
 
   useEffect(() => {
@@ -27,6 +47,13 @@ export default function Trip({ data, loc }) {
       clearInterval(a);
       clearInterval(b);
     };
+  }, []);
+
+  // The map stays visible while it is open; the power button still locks the phone
+  useEffect(() => {
+    if (!isNative) return;
+    KeepAwake.keepAwake().catch(() => {});
+    return () => void KeepAwake.allowSleep().catch(() => {});
   }, []);
 
   // Location was switched on again (or allowed again): restart the service
@@ -51,22 +78,60 @@ export default function Trip({ data, loc }) {
   else if (searching && quiet > 45) warning = t("gpsNote");
   else if (!searching && unsentFor > 60) warning = t("stuckNote");
 
+  const stops = route?.stops || [];
+  const here = progress.at >= 0 ? stops[progress.at] : null;
+  const index = here ? progress.at : progress.next;
+  const stop = stops[index];
+  let small = t(trip.session);
+  let big;
+  if (stop) {
+    small = `${here ? t("atStop") : t("nextStop")} · ${t("stopOf", { n: index + 1, total: stops.length })}`;
+    big = stop.name;
+  } else if (stops.length) big = t("allStopsDone");
+  else if (route) big = t("noStops");
+  else big = failed ? t("stopsFailed") : t("stopsLoading");
+  const facts = [stop && !here && !searching && away(distance(fix, stop)), stop?.time].filter(Boolean).join(" · ");
+  const speed = !searching && fix.speed > 0.8 ? Math.round(fix.speed * 3.6) : 0;
+
   return (
-    <div className="flex min-h-dvh flex-col">
-      <header className="safe-top bg-ink px-5 pb-6 text-white">
-        <div className="mx-auto max-w-lg">
-          <p className="m-0 flex items-center gap-2 text-base font-bold text-bus">
-            <span className={`size-3 rounded-full ${live ? "bg-[#4ADE80]" : "bg-bus"}`} aria-hidden />
-            {t("tripOn")} · {t(trip.session)}
-          </p>
-          <h1 className="mt-1 mb-0 text-4xl font-extrabold tracking-wide wrap-anywhere">{trip.bus}</h1>
-          {data?.route && <p className="mt-1 mb-0 text-base text-white/80 wrap-anywhere">{data.route.name}</p>}
-        </div>
+    <div className="fixed inset-0 flex flex-col">
+      <header className="safe-top bg-ink px-5 pb-4 text-white">
+        <p className="m-0 text-base font-bold text-bus">{small}</p>
+        <h1 className={`mt-0.5 mb-0 line-clamp-2 font-extrabold wrap-anywhere ${stop ? "text-3xl" : "text-xl"}`}>{big}</h1>
+        {facts && <p className="mt-1 mb-0 text-lg text-white/85">{facts}</p>}
       </header>
-      <main className="mx-auto grid w-full max-w-lg content-start gap-4 px-5 py-5">
-        {warning ? <Note>{warning}</Note> : <Note tone="ok">{t("lockNote")}</Note>}
-        <Card className="py-2">
-          <dl className="m-0">
+      <main className="relative min-h-0 flex-1 bg-[#EEF1F6]">
+        {noMap ? <NoMap /> : (
+          <MapGuard>
+            <Suspense fallback={null}>
+              <TripMap fix={fix} stale={searching} route={route} progress={progress} online={online} onFail={() => setNoMap(true)} />
+            </Suspense>
+          </MapGuard>
+        )}
+        {warning && <div className="absolute inset-x-3 top-3 shadow-lg"><Note>{warning}</Note></div>}
+        <div className="absolute bottom-12 left-4 grid size-18 content-center justify-items-center rounded-full bg-white shadow-[0_2px_10px_rgba(20,33,61,.3)]">
+          <span className="text-2xl leading-none font-extrabold tabular-nums">{searching ? "–" : speed}</span>
+          <span className="mt-0.5 text-xs font-bold text-mute">{t("kmh")}</span>
+        </div>
+      </main>
+      <footer className="safe-bottom bg-white px-5 pt-3">
+        <div className="mx-auto max-w-lg">
+          <div className="mb-2 flex items-center justify-between gap-3">
+            <p className="m-0 flex min-w-0 items-center gap-2.5 text-base font-bold">
+              <span className={`size-3 shrink-0 rounded-full ${live ? "bg-[#22A559]" : "bg-bus-dark"}`} aria-hidden />
+              <span className="min-w-0 wrap-anywhere">{trip.bus} · {searching ? t("gpsSearching") : duration(trip.startedAt)}</span>
+            </p>
+            <button type="button" onClick={() => setSheet("details")} className="flex min-h-12 shrink-0 items-center gap-1.5 rounded-xl px-2 text-base font-bold text-ink active:bg-paper">
+              <Info size={20} aria-hidden /> {t("details")}
+            </button>
+          </div>
+          <Button tone="bad" onClick={() => setSheet("end")} className="min-h-16 text-2xl font-extrabold">{t("endTrip")}</Button>
+        </div>
+      </footer>
+      {sheet === "details" && (
+        <Sheet title={trip.bus}>
+          <p className="mt-1 mb-2 text-base text-mute">{[route?.name, t(trip.session)].filter(Boolean).join(" · ")}</p>
+          <dl className="m-0 max-h-[55dvh] overflow-y-auto">
             <Row label={t("gps")} tone={searching ? "bad" : good ? "ok" : "warn"}>
               {searching ? t("gpsSearching") : good ? t("gpsGood") : t("gpsWeak")}
             </Row>
@@ -80,23 +145,19 @@ export default function Trip({ data, loc }) {
               {level === null ? "—" : `${level}%${battery.isCharging ? `, ${t("charging")}` : ""}`}
             </Row>
             <Row label={t("started")}>{clock(trip.startedAt)}</Row>
-            <Row label={t("duration")}>{duration(trip.startedAt)}</Row>
           </dl>
-        </Card>
-      </main>
-      <footer className="safe-bottom sticky bottom-0 mt-auto border-t border-line bg-white px-5 pt-4">
-        <div className="mx-auto max-w-lg">
-          <Button tone="bad" onClick={() => setAsking(true)} className="min-h-18 text-2xl font-extrabold">{t("endTrip")}</Button>
-        </div>
-      </footer>
-      {asking && (
+          <p className="mt-3 mb-4 text-base text-mute">{t("lockNote")}</p>
+          <Button tone="plain" onClick={() => setSheet(null)}>{t("close")}</Button>
+        </Sheet>
+      )}
+      {sheet === "end" && (
         <Sheet title={t("endQuestion")}>
           <p className="mt-2 mb-5 text-lg text-mute">{t("endExplain")}</p>
           <div className="grid gap-3">
             <Button tone="bad" disabled={ending} onClick={() => { setEnding(true); endTrip(); }}>
               {ending ? t("ending") : t("endYes")}
             </Button>
-            <Button tone="plain" disabled={ending} onClick={() => setAsking(false)}>{t("keepDriving")}</Button>
+            <Button tone="plain" disabled={ending} onClick={() => setSheet(null)}>{t("keepDriving")}</Button>
           </div>
         </Sheet>
       )}
