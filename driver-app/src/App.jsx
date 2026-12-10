@@ -138,7 +138,7 @@ export default function App() {
         }}
       />
     );
-  if (trip) return <Trip data={data} loc={loc} />;
+  if (trip) return <Trip loc={loc} />;
   if (!data)
     return (
       <div className="safe-top grid min-h-dvh content-center gap-4 bg-ink px-5 pb-10">

@@ -12,6 +12,7 @@
     "apk:release": "node scripts/build-apk.js release"
   },
   "dependencies": {
+    "@capacitor-community/keep-awake": "^8.0.1",
     "@capacitor/android": "^8.6.3",
     "@capacitor/app": "^8.1.2",
     "@capacitor/core": "^8.6.3",
@@ -21,6 +22,7 @@
     "@capacitor/preferences": "^8.0.1",
     "@capgo/background-geolocation": "^8.6.5",
     "lucide-react": "^0.564.0",
+    "maplibre-gl": "^5.24.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },

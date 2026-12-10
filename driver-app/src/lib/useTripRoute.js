@@ -1,0 +1,70 @@
+// Stops, road line and progress of the running trip
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api } from "./api";
+import { load, save } from "./store";
+import { START, advance, furthest } from "./progress";
+
+const RETRY_MS = 20000;
+
+export function useTripRoute(trip, fix, online) {
+  const tripId = trip?.id;
+  const [route, setRoute] = useState(null); // { tripId, name, stops, line }
+  const [failed, setFailed] = useState(false);
+  const [progress, setProgress] = useState(START);
+  const complete = useRef(false);
+
+  const fetchRoute = useCallback(async () => {
+    try {
+      const { data } = await api("GET", "/trip/route");
+      if (data.tripId !== tripId) return;
+      const { progress: seen, ...rest } = data;
+      complete.current = !!rest.line || rest.stops.length < 2;
+      setRoute((old) => ({ ...rest, line: rest.line || old?.line || null }));
+      setProgress((p) => furthest(p, seen));
+      setFailed(false);
+      save("tripRoute", rest);
+    } catch {
+      setFailed(true); // the map still shows the bus
+    }
+  }, [tripId]);
+
+  useEffect(() => {
+    if (!tripId) return;
+    complete.current = false;
+    let closed = false;
+    (async () => {
+      const [r, p] = [await load("tripRoute"), await load("tripProgress")];
+      if (closed) return;
+      if (r?.tripId === tripId) setRoute((now) => now || r);
+      if (p?.tripId === tripId) setProgress((now) => furthest(now, p));
+    })();
+    return () => {
+      closed = true;
+    };
+  }, [tripId]);
+
+  // Ask again until the stops and the road line are here
+  useEffect(() => {
+    if (!tripId || !online) return;
+    fetchRoute();
+    const id = setInterval(() => complete.current || fetchRoute(), RETRY_MS);
+    return () => clearInterval(id);
+  }, [tripId, online, fetchRoute]);
+
+  // The app was in the background: the server may know stops we did not see
+  useEffect(() => {
+    const onShow = () => document.visibilityState === "visible" && fetchRoute();
+    document.addEventListener("visibilitychange", onShow);
+    return () => document.removeEventListener("visibilitychange", onShow);
+  }, [fetchRoute]);
+
+  const stops = route?.stops;
+  useEffect(() => {
+    if (fix && stops?.length) setProgress((p) => advance(p, fix, stops));
+  }, [fix, stops]);
+  useEffect(() => {
+    if (tripId && progress !== START) save("tripProgress", { tripId, ...progress });
+  }, [tripId, progress]);
+
+  return { route, failed, progress };
+}

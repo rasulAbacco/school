@@ -12,6 +12,7 @@ router.get("/my-bus", c.myBus);
 router.post("/trip/start", c.tripStart);
 router.post("/trip/end", c.tripEnd);
 router.get("/trip/active", c.tripActive);
+router.get("/trip/route", c.tripRoute);
 router.post("/location", c.locationSingle);
 router.post("/location/batch", c.locationBatch);
 router.get("/location/status", c.locationStatus);
