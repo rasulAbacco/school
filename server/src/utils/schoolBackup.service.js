@@ -1,6 +1,10 @@
 import { uploadToCloud } from "./cloud.service.js";
 
 
+// JSON has no BigInt (used for some record ids): write it as text
+const bigIntSafe = (_key, value) =>
+  typeof value === "bigint" ? value.toString() : value;
+
 export async function saveSchoolBackup({
   schoolId,
   module,
@@ -34,7 +38,7 @@ const key =
     await uploadToCloud(
       {
         buffer: Buffer.from(
-          JSON.stringify(data, null, 2)
+          JSON.stringify(data, bigIntSafe, 2)
         ),
         mimetype: "application/json",
       },

@@ -14,6 +14,11 @@ Try it on a copy of the database before the live one.
    ```bash
    cd server && psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/driver_gps_release_1.sql
    ```
+   Then the tables for students on the bus and SOS (if release 1 is already
+   live, run only this one):
+   ```bash
+   cd server && psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/driver_app_release_2.sql
+   ```
 3. Add `https://localhost` to `CLIENT_ORIGIN` in the server's `.env` (the Android
    app's address), unless it is already there.
 4. Deploy the new server code, run `npx prisma generate` and restart.
@@ -106,6 +111,12 @@ the live one.
 
 ## 6. Known limits
 
+- SOS reaches staff who have the ERP open in a browser (Super Admin, Admin, Bus
+  Head). It sends no SMS or call to the school. The driver can call 112 or the
+  school from the same screen; the school's number comes from its ERP profile.
+- Parents are told about a marked student about 5 seconds after the tap. Wrong
+  taps can be corrected later too; the parent then gets a second message.
+- Student names are on the phone only while the trip runs.
 - Tested on an Android 16 emulator only. Real phones are still to be tested.
 - A trip can only be started with internet. After that, losing it is fine.
 - If the app was swiped away and the school ends the trip, the phone keeps its
@@ -131,5 +142,7 @@ the live one.
 - [ ] Parent, Admin, Bus Head and Super Admin see the bus moving
 - [ ] Trip ended: the bus is shown as offline after about a minute
 - [ ] Switched back to the hardware device and it works
+- [ ] SOS pressed on a real phone: the ERP rings, the driver sees "seen"
+- [ ] A student marked: the parent gets the message
 - [ ] Battery use over one full trip is acceptable
 - [ ] Signing key stored safely

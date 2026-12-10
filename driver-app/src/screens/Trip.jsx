@@ -1,12 +1,15 @@
 import { Component, Suspense, lazy, useEffect, useState } from "react";
 import { Device } from "@capacitor/device";
 import { KeepAwake } from "@capacitor-community/keep-awake";
-import { Info } from "lucide-react";
+import { Info, Users } from "lucide-react";
 import { endTrip, isNative, resumeService, useTracker } from "../lib/tracker";
 import { distance } from "../lib/progress";
 import { useTripRoute } from "../lib/useTripRoute";
+import { flushMarks, statusOf, useSafety } from "../lib/safety";
 import { ago, t } from "../lib/strings";
 import { Button, Note, Row, Sheet } from "../components/ui";
+import Students from "../components/Students";
+import Sos from "../components/Sos";
 
 const TripMap = lazy(() => import("../components/TripMap")); // large, so only when needed
 
@@ -32,8 +35,9 @@ const NoMap = () => <div className="p-5"><Note tone="info">{t("mapFailed")}</Not
 export default function Trip({ loc }) {
   const { trip, fix, lastSentAt, pending, online, notice } = useTracker();
   const { route, failed, progress } = useTripRoute(trip, fix, online);
+  const safety = useSafety();
   const [battery, setBattery] = useState(null);
-  const [sheet, setSheet] = useState(null); // null | "details" | "end"
+  const [sheet, setSheet] = useState(null); // null | "details" | "students" | "sos" | "end"
   const [ending, setEnding] = useState(false);
   const [noMap, setNoMap] = useState(false);
   const [, tick] = useState(0);
@@ -55,6 +59,16 @@ export default function Trip({ loc }) {
     KeepAwake.keepAwake().catch(() => {});
     return () => void KeepAwake.allowSleep().catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (!sheet || ending) return;
+    const close = (e) => {
+      e.preventDefault();
+      setSheet(null);
+    };
+    window.addEventListener("app:back", close);
+    return () => window.removeEventListener("app:back", close);
+  }, [sheet, ending]);
 
   // Location was switched on again (or allowed again): restart the service
   useEffect(() => {
@@ -93,13 +107,23 @@ export default function Trip({ loc }) {
   const facts = [stop && !here && !searching && away(distance(fix, stop)), stop?.time].filter(Boolean).join(" · ");
   const speed = !searching && fix.speed > 0.8 ? Math.round(fix.speed * 3.6) : 0;
 
+  const students = route?.students || [];
+  const open = students.filter((s) => !statusOf(safety, s));
+  const openHere = here ? open.filter((s) => s.stopId === here.stopId).length : 0;
+  const { sos } = safety;
+  const sosBar = sos && (sos.resolvedAt ? "sosBarResolved" : sos.seenAt ? "sosBarSeen" : sos.sent ? "sosBarSent" : "sosBarSending");
+
   return (
     <div className="fixed inset-0 flex flex-col">
-      <header className="safe-top bg-ink px-5 pb-4 text-white">
+      <header className="safe-top relative bg-ink pr-24 pb-4 pl-5 text-white">
+        <button type="button" onClick={() => setSheet("sos")} className="absolute right-4 bottom-4 size-16 rounded-full border-3 border-white bg-bad text-lg font-extrabold text-white active:opacity-85">{t("sos")}</button>
         <p className="m-0 text-base font-bold text-bus">{small}</p>
         <h1 className={`mt-0.5 mb-0 line-clamp-2 font-extrabold wrap-anywhere ${stop ? "text-3xl" : "text-xl"}`}>{big}</h1>
         {facts && <p className="mt-1 mb-0 text-lg text-white/85">{facts}</p>}
       </header>
+      {sosBar && (
+        <button type="button" onClick={() => setSheet("sos")} className={`min-h-12 px-5 text-left text-base font-bold text-white ${sos.seenAt || sos.resolvedAt ? "bg-ok" : "bg-bad"}`}>{t(sosBar)}</button>
+      )}
       <main className="relative min-h-0 flex-1 bg-[#EEF1F6]">
         {noMap ? <NoMap /> : (
           <MapGuard>
@@ -125,7 +149,20 @@ export default function Trip({ loc }) {
               <Info size={20} aria-hidden /> {t("details")}
             </button>
           </div>
-          <Button tone="bad" onClick={() => setSheet("end")} className="min-h-16 text-2xl font-extrabold">{t("endTrip")}</Button>
+          <div className="flex gap-3">
+            {students.length > 0 && (
+              <Button tone={openHere ? "bus" : "plain"} onClick={() => setSheet("students")} className="flex min-h-16 items-center justify-center gap-2.5 px-2!">
+                <Users size={24} aria-hidden className="shrink-0" />
+                <span className="text-left leading-tight">
+                  {t("students")}
+                  <span className="block text-sm font-semibold">
+                    {openHere ? t("studentsAtStop", { n: openHere }) : open.length ? t("studentsLeft", { n: open.length }) : t("studentsDone")}
+                  </span>
+                </span>
+              </Button>
+            )}
+            <Button tone="bad" onClick={() => setSheet("end")} className="min-h-16 px-2! text-xl font-extrabold">{t("endTrip")}</Button>
+          </div>
         </div>
       </footer>
       {sheet === "details" && (
@@ -150,11 +187,15 @@ export default function Trip({ loc }) {
           <Button tone="plain" onClick={() => setSheet(null)}>{t("close")}</Button>
         </Sheet>
       )}
+      {sheet === "students" && <Students trip={trip} route={route} stopId={stop?.stopId} atStop={!!here} online={online} onClose={() => setSheet(null)} />}
+      {sheet === "sos" && <Sos tripId={trip.id} schoolPhone={route?.schoolPhone} onClose={() => setSheet(null)} />}
       {sheet === "end" && (
         <Sheet title={t("endQuestion")}>
-          <p className="mt-2 mb-5 text-lg text-mute">{t("endExplain")}</p>
+          <p className="mt-2 mb-4 text-lg text-mute">{t("endExplain")}</p>
+          {students.length > 0 && <div className="mb-4"><Note>{open.length ? t("unmarked", { n: open.length }) : t("noChild")}</Note></div>}
           <div className="grid gap-3">
-            <Button tone="bad" disabled={ending} onClick={() => { setEnding(true); endTrip(); }}>
+            {open.length > 0 && <Button tone="bus" disabled={ending} onClick={() => setSheet("students")}>{t("checkStudents")}</Button>}
+            <Button tone="bad" disabled={ending} onClick={() => { setEnding(true); flushMarks(true); endTrip(); }}>
               {ending ? t("ending") : t("endYes")}
             </Button>
             <Button tone="plain" disabled={ending} onClick={() => setSheet(null)}>{t("keepDriving")}</Button>

@@ -34,6 +34,10 @@ export const useTracker = () =>
 export const getTracker = () => state;
 export const clearNotice = () => set({ notice: null });
 
+/** Position to send along, if it is recent */
+export const whereNow = () =>
+  state.fix && Date.now() - state.fix.at < 120000 ? { latitude: state.fix.lat, longitude: state.fix.lng } : {};
+
 let lastFix = null; // newest location of this trip
 let endedId = null; // ended here; an answer already on its way may still call it running
 
@@ -139,6 +143,7 @@ export async function startTrip({ session, bus }) {
 async function stopTracking(notice) {
   await stopService();
   await save("trip", null);
+  await save("tripRoute", null); // has the names of students: not kept after the trip
   set({ trip: null, fix: null, notice });
 }
 

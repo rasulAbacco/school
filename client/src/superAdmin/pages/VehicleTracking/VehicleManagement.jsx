@@ -1,10 +1,11 @@
 // client/src/superAdmin/pages/VehicleTracking/VehicleManagement.jsx  (UPDATED: + Route Stops tab — stop priority)
 
 import React, { useState, useEffect } from "react";
-import { Car, Activity, ListOrdered, Smartphone, UserRound } from "lucide-react";
+import { Car, Activity, ListOrdered, Smartphone, UserRound, Users } from "lucide-react";
 import VehiclesTab from "./VehiclesTab";
 import LiveTrackingTab from "./LiveTrackingTab";
 import RouteStopsTab from "./RouteStopsTab";
+import BoardingPanel from "../../../shared/fleet/BoardingPanel";
 import GpsSourcePanel from "../../../shared/fleet/GpsSourcePanel";
 import DriversPanel from "../../../shared/fleet/DriversPanel";
 
@@ -25,6 +26,7 @@ const authHeaders = () => ({
 
 const TABS = [
   { key: "live", label: "Live Tracking", icon: Activity },
+  { key: "students", label: "Students on Bus", icon: Users },
   { key: "vehicles", label: "Manage Vehicles", icon: Car },
   { key: "stops", label: "Route Stops", icon: ListOrdered },
   { key: "gps", label: "GPS Source", icon: Smartphone },
@@ -169,6 +171,7 @@ export default function VehicleManagement() {
           {activeTab === "live" && (
             <LiveTrackingTab schoolId={selectedSchool} />
           )}
+          {activeTab === "students" && <BoardingPanel schoolId={selectedSchool} />}
           {activeTab === "vehicles" && (
             <VehiclesTab schoolId={selectedSchool} schools={schools} />
           )}

@@ -305,6 +305,9 @@ const TYPE_STYLE = {
   NEXT_IS_YOURS: { bg: "#FEF3C7", color: "#92400E", icon: "🔔" },
   APPROACHING: { bg: "#FFFBEB", color: "#92400E", icon: "⏱️" },
   ARRIVED: { bg: "#F0FDF4", color: "#166534", icon: "📍" },
+  STUDENT_BOARDED: { bg: "#F0FDF4", color: "#166534", icon: "✅" },
+  STUDENT_DROPPED: { bg: "#F0FDF4", color: "#166534", icon: "🏠" },
+  STUDENT_ABSENT: { bg: "#FEF2F2", color: "#991B1B", icon: "⚠️" },
   TEST: { bg: "#F3F4F6", color: "#374151", icon: "🔔" },
 };
 

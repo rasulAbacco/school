@@ -3,15 +3,32 @@
 //   TEST_DATABASE_URL=postgresql://… npm test
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
+import http from "node:http";
 import jwt from "jsonwebtoken";
 import bcrypt from "bcrypt";
 
 const url = process.env.TEST_DATABASE_URL;
 if (!url) throw new Error("Set TEST_DATABASE_URL to a throwaway database");
+// Record backups go to this fake cloud storage, never to the real one in .env
+const uploads = new Map(); // file name → content
+const storage = http.createServer((req, res) => {
+  const chunks = [];
+  req.on("data", (c) => chunks.push(c));
+  req.on("end", () => {
+    uploads.set(decodeURIComponent(req.url.split("?")[0]), Buffer.concat(chunks).toString());
+    res.end();
+  });
+});
+await new Promise((r) => storage.listen(0, "127.0.0.1", r));
 Object.assign(process.env, {
+  R2_ENDPOINT: `http://127.0.0.1:${storage.address().port}`,
+  R2_BUCKET: "test",
+  R2_ACCESS_KEY: "test",
+  R2_SECRET_KEY: "test",
   DATABASE_URL: url,
   JWT_SECRET: "test-secret",
-  BUS_NOTIFY_ENABLED: "0",
+  BUS_NOTIFY_ENABLED: "1", // messages for marked students; the timer is started by server.js only
+  BUS_NOTIFY_WEBHOOK_URL: "",
   ROUTING_DISABLED: "1", // no calls to the public road service
   LIVE_TRACKING_POLL_MS: "500",
   GPS_API_TOKEN: "",
@@ -23,6 +40,7 @@ const { prisma } = await import("../src/config/db.js");
 const { default: app } = await import("../src/app.js");
 const { default: trackingRoutes } = await import("../src/gpsTracking/tracking.routes.js");
 app.use("/api/tracking", trackingRoutes); // server.js mounts this one
+const { saveSchoolBackup } = await import("../src/utils/schoolBackup.service.js");
 const { assessPoints } = await import("../src/driver/driver.location.js");
 
 let base, server, f;
@@ -167,6 +185,7 @@ before(async () => {
     device: await prisma.device.create({ data: { imei: `imei-${tag}` } }),
     one, two, busA, busA2, busB, busX,
     parent: await family(true),
+    route, stop, student: await prisma.student.findFirst({ where: { schoolId: one.a.id, transportAssignments: { some: {} } } }),
     otherParent: await family(false),
     superAdmin: sign({ id: "sa", role: "SUPER_ADMIN", userType: "superAdmin", universityId: one.uni.id }),
     admin: sign({ id: "ad", role: "ADMIN", userType: "staff", schoolId: one.a.id, universityId: one.uni.id }),
@@ -184,6 +203,8 @@ after(async () => {
   console.log = quiet;
   server.closeAllConnections();
   server.close();
+  storage.closeAllConnections();
+  storage.close();
   await prisma.$disconnect();
   setTimeout(() => process.exit(), 200).unref();
 });
@@ -395,6 +416,84 @@ test("a driver cannot upload to another driver's trip", async () => {
   assert.equal((await call("POST", "/api/driver/trip/end", { token: f.driver2, body: { tripId: f.trip } })).status, 404);
 });
 
+test("students: the driver marks, the parent is told once, only own riders", async () => {
+  const route = await call("GET", "/api/driver/trip/route", { token: f.driver });
+  assert.deepEqual(route.data.students, [
+    { id: f.student.id, name: "C", stopId: f.stop.id, stopName: "Stop 1", status: null },
+  ], "names and stops only");
+  const mark = (marks, token = f.driver, tripId = f.trip) =>
+    call("POST", "/api/driver/trip/students", { token, body: { tripId, marks } });
+  const messages = async (n) => {
+    const where = { studentId: f.student.id, type: { startsWith: "STUDENT_" } };
+    for (let i = 0; i < 40 && (await prisma.busNotification.count({ where })) < n; i++) await sleep(50);
+    await sleep(150); // and no more than n
+    return prisma.busNotification.findMany({ where, orderBy: { createdAt: "asc" } });
+  };
+  assert.equal((await mark([{ studentId: f.student.id, status: "BOARDED" }], f.driver2)).status, 404);
+  assert.equal((await mark([])).status, 400);
+  const stranger = await prisma.student.findFirst({ where: { schoolId: f.one.a.id, id: { not: f.student.id } } });
+  assert.equal((await mark([{ studentId: stranger.id, status: "BOARDED" }, { studentId: f.student.id, status: "DROPPED" }])).ignored, 2);
+  const boarded = { studentId: f.student.id, status: "BOARDED", ago: 40 };
+  // the same mark twice at once and once more later = one change, one message
+  const saved = await Promise.all([mark([boarded]), mark([boarded])]);
+  assert.equal(saved[0].saved + saved[1].saved, 1);
+  assert.equal((await mark([{ ...boarded, ago: 0 }])).saved, 0);
+  let sent = await messages(1);
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].message, /^C boarded the school bus AP39AA0001 at Stop 1 at \d/);
+  // an older mark that arrives late does not overwrite; a correction does
+  assert.equal((await mark([{ ...boarded, status: "ABSENT", ago: 60000 }])).saved, 0);
+  assert.equal((await mark([{ ...boarded, status: "ABSENT", ago: 0 }])).saved, 1);
+  sent = await messages(2);
+  assert.deepEqual(sent.map((m) => m.type), ["STUDENT_BOARDED", "STUDENT_ABSENT"]);
+  assert.equal((await call("GET", "/api/driver/trip/route", { token: f.driver })).data.students[0].status, "ABSENT");
+
+  for (const token of [f.superAdmin, f.admin, f.busHead]) {
+    const { data } = await call("GET", `/api/fleet/boarding?schoolId=${f.one.a.id}`, { token });
+    const trip = data.find((t) => t.id === f.trip);
+    assert.deepEqual(trip.students.map((x) => [x.name, x.stopName, x.status]), [["C", "Stop 1", "ABSENT"]]);
+  }
+  assert.equal((await call("GET", "/api/fleet/boarding", { token: f.adminB })).data.length, 0);
+  for (const token of [f.parent, f.teacher])
+    assert.equal((await call("GET", "/api/fleet/boarding", { token })).status, 403);
+  assert.equal((await call("GET", "/api/fleet/boarding?date=x", { token: f.admin })).status, 400);
+});
+
+test("SOS: reaches the right staff, safe to resend, seen, resolved", async () => {
+  const id = crypto.randomUUID();
+  const send = (body, token = f.driver) => call("POST", "/api/driver/sos", { token, body: { tripId: f.trip, ...body } });
+  assert.equal((await send({ id }, f.driver2)).status, 404);
+  assert.equal((await send({ id: "x" })).status, 400);
+  const both = await Promise.all([send({ id }), send({ id })]);
+  assert.deepEqual(both.map((r) => r.data.id), [id, id]);
+  assert.equal((await send({ id: crypto.randomUUID() })).data.id, id, "second press = same emergency");
+  const list = async (token) => call("GET", "/api/fleet/alerts", { token });
+  for (const token of [f.superAdmin, f.admin, f.busHead]) {
+    const { data } = await list(token);
+    assert.equal(data.length, 1);
+    assert.equal(data[0].regNo, "AP39AA0001");
+    assert.equal(data[0].driverPhone, f.phone);
+    assert.ok(Number.isFinite(data[0].latitude), "last known position is used");
+  }
+  assert.equal((await list(f.adminB)).data.length, 0);
+  assert.equal((await list(f.parent)).status, 403);
+  const act = (what, token) => call("POST", `/api/fleet/alerts/${id}/${what}`, { token });
+  assert.equal((await act("seen", f.adminB)).status, 404);
+  assert.equal((await act("seen", f.busHead)).status, 200);
+  const state = () => call("GET", `/api/driver/sos/${id}`, { token: f.driver });
+  assert.ok((await state()).data.seenAt);
+  assert.equal((await call("GET", `/api/driver/sos/${id}`, { token: f.driver2 })).status, 404);
+  assert.equal((await act("resolve", f.admin)).status, 200);
+  assert.ok((await state()).data.resolvedAt);
+  assert.equal((await list(f.admin)).data.length, 0);
+  // a new one, cancelled by the driver; another driver cannot cancel it
+  const next = (await send({ id: crypto.randomUUID(), latitude: 14.5, longitude: 77.5 })).data.id;
+  await call("POST", `/api/driver/sos/${next}/cancel`, { token: f.driver2 });
+  assert.equal((await list(f.admin)).data.length, 1);
+  await call("POST", `/api/driver/sos/${next}/cancel`, { token: f.driver });
+  assert.equal((await list(f.admin)).data.length, 0);
+});
+
 test("switch back to HARDWARE works even if its point is older", async () => {
   const s = await listen("/api/parent/vehicle-tracking/stream", f.parent);
   await sleep(700);
@@ -433,6 +532,25 @@ test("staff can end a stuck trip; deactivating logs the driver out", async () =>
   await call("POST", `/api/fleet/drivers/${f.driverId}/reset-password`, { token: f.admin, body: { password: "new-pass-22" } });
   assert.equal((await call("GET", "/api/driver/my-bus", { token: f.driver })).status, 401);
   assert.equal((await call("POST", "/api/driver/login", { body: { phone: f.phone, password: "new-pass-22" } })).status, 200);
+});
+
+test("record backup: records are saved, also with BigInt ids; GPS points are not", async () => {
+  const files = (word) => [...uploads].filter(([name]) => name.includes(word));
+  const stop = await prisma.transportStop.create({
+    data: { schoolId: f.one.a.id, name: "Backup stop", latitude: 14.6, longitude: 77.6 },
+  });
+  await prisma.vehicleLocation.create({
+    data: { schoolVehicleId: f.busA2.id, schoolId: f.one.a.id, regNo: "AP39AA0002", latitude: 14.6, longitude: 77.6 },
+  });
+  await prisma.deviceLocation.create({
+    data: { deviceId: f.device.id, latitude: 14.6, longitude: 77.6, timestamp: new Date() },
+  });
+  await saveSchoolBackup({ schoolId: "s", module: "Big", recordId: 1n, action: "create", data: { id: 9007199254740993n } });
+  for (let i = 0; i < 40 && !files(stop.id).length; i++) await sleep(50);
+  assert.match(files(stop.id)[0][1], /Backup stop/);
+  assert.match(files("/big/")[0][1], /"id": "9007199254740993"/);
+  await sleep(300);
+  assert.equal(files("location/").length, 0, "no file per GPS point");
 });
 
 test("password guessing is limited", async () => {
