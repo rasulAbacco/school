@@ -7,7 +7,7 @@ import { getLang, t } from "./strings";
 
 const BusVoice = registerPlugin("BusVoice");
 const ready = Capacitor.isPluginAvailable("BusVoice");
-const LOCALE = { en: "en-IN", hi: "hi-IN", te: "te-IN" };
+const LOCALE = { en: "en-IN", kn: "kn-IN", hi: "hi-IN", te: "te-IN" };
 
 let on = true;
 const listeners = new Set();

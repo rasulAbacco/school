@@ -381,6 +381,7 @@ model School {
   biometricAttendanceSetting  BiometricAttendanceSetting?
   ScheduledReminder           ScheduledReminder[]
   academicCertificates        AcademicCertificate[]
+  vehicleRecords              VehicleRecord[]
 
   @@index([universityId])
   @@index([type])
@@ -4044,6 +4045,7 @@ model SchoolVehicle {
   locations VehicleLocation[]
   drivers   Driver[]
   trips     DriverTrip[]
+  records   VehicleRecord[]
 
   @@unique([schoolId, regNo]) // same regNo cannot be added twice to same school
   @@index([schoolId])
@@ -4457,7 +4459,8 @@ model Driver {
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
-  trips DriverTrip[]
+  trips   DriverTrip[]
+  records VehicleRecord[]
 
   @@index([schoolId])
   @@index([vehicleId])
@@ -4601,6 +4604,96 @@ model DriverAlert {
   @@index([schoolId, resolvedAt])
   @@index([tripId])
   @@map("driver_alerts")
+}
+
+/// KM reading, fuel, weekly check or expense, entered by a driver. Kept when the
+/// bus or the driver is removed: regNo and driverName are copies.
+model VehicleRecord {
+  id         String         @id // made on the phone, so sending twice is safe
+  type       String // KM | FUEL | CHECK | EXPENSE
+  schoolId   String
+  school     School         @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  vehicleId  String?
+  vehicle    SchoolVehicle? @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  regNo      String
+  driverId   String?
+  driver     Driver?        @relation(fields: [driverId], references: [id], onDelete: SetNull)
+  driverName String
+
+  date    String // YYYY-MM-DD the record is about
+  time    String? // HH:MM
+  onceKey String? @unique // one KM record per bus and day, one check per bus and week
+
+  startKm     Int?
+  startAt     DateTime?
+  endKm       Int?
+  endAt       DateTime?
+  odometer    Int?
+  fuelType    String? // DIESEL | PETROL | OTHER
+  litres      Decimal?  @db.Decimal(10, 2)
+  amount      Decimal?  @db.Decimal(12, 2)
+  payment     String? // CASH | UPI | CARD | OTHER
+  category    String?
+  place       String? // petrol pump or shop
+  description String?
+  remarks     String?
+  checks      Json? // { TYRES: { value, note } }
+  problems    Int       @default(0)
+
+  status         String    @default("SAVED") // SAVED; expenses PENDING | APPROVED; any type REJECTED = not counted
+  reviewedAt     DateTime?
+  reviewedByRole String?
+  reviewedById   String?
+  reviewNote     String?
+  solvedAt       DateTime? // the school has taken care of the problems
+  solvedByRole   String?
+  solvedById     String?
+  solvedNote     String?
+
+  phoneAt   DateTime? // when the driver pressed Save
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  photos  VehicleRecordPhoto[]
+  changes VehicleRecordChange[]
+
+  @@index([schoolId, date])
+  @@index([vehicleId, date])
+  @@index([driverId, date])
+  @@map("vehicle_records")
+}
+
+model VehicleRecordPhoto {
+  id        String        @id // made on the phone
+  recordId  String
+  record    VehicleRecord @relation(fields: [recordId], references: [id], onDelete: Cascade)
+  slot      String // START | END | BILL | the item of the weekly check
+  key       String // in the cloud storage, never a public address
+  createdAt DateTime      @default(now())
+
+  @@index([recordId])
+  @@map("vehicle_record_photos")
+}
+
+/// Every change of a saved record. A driver can only ask for one (PENDING).
+model VehicleRecordChange {
+  id             String        @id
+  recordId       String
+  record         VehicleRecord @relation(fields: [recordId], references: [id], onDelete: Cascade)
+  byRole         String // DRIVER | ADMIN | SUPER_ADMIN
+  byId           String?
+  byName         String?
+  reason         String?
+  before         Json
+  after          Json
+  status         String        @default("PENDING") // PENDING | APPROVED | REJECTED
+  reviewedAt     DateTime?
+  reviewedByRole String?
+  reviewedById   String?
+  createdAt      DateTime      @default(now())
+
+  @@index([recordId, createdAt])
+  @@map("vehicle_record_changes")
 }
 
 model VehicleSourceLog {

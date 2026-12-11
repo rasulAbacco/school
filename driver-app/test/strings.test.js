@@ -5,7 +5,7 @@ import { announcement, roundDone } from "../src/lib/progress.js";
 
 const holes = (s) => (s.match(/\{\w+\}/g) || []).sort().join();
 
-for (const lang of ["hi", "te"])
+for (const lang of ["kn", "hi", "te"])
   test(`${lang}: every text is there, with the same values in it`, () => {
     assert.deepEqual(Object.keys(LANGS[lang]).sort(), Object.keys(LANGS.en).sort());
     for (const [key, text] of Object.entries(LANGS.en)) {

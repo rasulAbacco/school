@@ -3,6 +3,7 @@ import React, { useState, useMemo } from "react";
 import Sidebar from "./Sidebar";
 import Navbar from "./Navbar";
 import SosAlerts from "../../shared/fleet/SosAlerts";
+import RecordAlerts from "../../shared/fleet/RecordAlerts";
 
 function PageLayout({ children }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -29,6 +30,7 @@ function PageLayout({ children }) {
       <div className="flex-1 flex flex-col overflow-hidden">
         <Navbar onMenuClick={() => setSidebarOpen(true)} user={navbarUser} />
         <SosAlerts />
+        <RecordAlerts to="/admin/tracking?tab=records" />
         <main className="flex-1 overflow-y-auto">{children}</main>
       </div>
     </div>

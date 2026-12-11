@@ -2,6 +2,8 @@ import { useState } from "react";
 import { CircleAlert, CircleCheck, RefreshCw, UserRound } from "lucide-react";
 import { continueTrip, isNative, startTrip, useTracker } from "../lib/tracker";
 import { t } from "../lib/strings";
+import { useRecords } from "../lib/recordStore";
+import { MyRecords, RecordCards } from "../components/RecordCards";
 import { Button, Card, Note } from "../components/ui";
 
 const defaultSession = () => (new Date().getHours() < 12 ? "PICKUP" : "DROP");
@@ -30,12 +32,14 @@ function roundOf(route, session) {
   return rows;
 }
 
-export default function Home({ data, loc, error, loading, openTrip, onRefresh, onProfile, onPermissions }) {
+export default function Home({ data, loc, error, loading, openTrip, onRefresh, onProfile, onPermissions, onOpen, saved }) {
   const { online, pending, notice } = useTracker();
   const [session, setSession] = useState(openTrip?.session || defaultSession());
   const [busy, setBusy] = useState(false);
   const [startError, setStartError] = useState("");
   const { driver, school, bus, route } = data;
+  const { waiting } = useRecords();
+  const now = openTrip?.session || session;
 
   const go = async () => {
     if (loc === "denied" || loc === "ask") return onPermissions();
@@ -68,64 +72,22 @@ export default function Home({ data, loc, error, loading, openTrip, onRefresh, o
         </div>
       </header>
 
-      <main className="mx-auto grid w-full max-w-lg content-start gap-4 px-5 py-5">
+      <main className="safe-bottom mx-auto grid w-full max-w-lg content-start gap-4 px-5 pt-4">
+        {saved && <Note tone="ok">{t(saved)} {waiting > 0 && !online && t("recsWaiting", { n: waiting })}</Note>}
         {notice && <Note tone="ok">{notice}</Note>}
         {error && <Note tone="bad">{error}</Note>}
         {!bus ? (
           <Note>{t("noBus")}</Note>
         ) : (
           <Card>
-            <p className="m-0 text-base text-mute">{t("yourBus")}</p>
-            <p className="m-0 text-3xl font-extrabold tracking-wide wrap-anywhere">{bus.regNo}</p>
-            <p className="mt-1 mb-0 text-base text-mute">{[bus.name, bus.type].filter(Boolean).join(" · ")}</p>
-            <div className="mt-4 border-t border-line pt-4">
-              {route ? (
-                <>
-                  <p className="m-0 text-base text-mute">{t("route")}</p>
-                  <p className="m-0 text-lg font-bold wrap-anywhere">{route.name}</p>
-                  <dl className="mt-2 mb-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-base">
-                    {roundOf(route, openTrip?.session || session).map(([label, name]) => (
-                      <div key={label} className="contents">
-                        <dt className="text-mute">{label}</dt>
-                        <dd className="m-0 font-semibold wrap-anywhere">{name}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                  {route.notComing?.[openTrip?.session || session] > 0 && (
-                    <p className="mt-3 mb-0 text-base font-bold text-warn">{t("nNotComing", { n: route.notComing[openTrip?.session || session] })}</p>
-                  )}
-                </>
-              ) : (
-                <p className="m-0 text-base text-mute">{t("noRoute")}</p>
-              )}
-            </div>
-          </Card>
-        )}
-        {bus?.trackingSource === "HARDWARE" && <Note tone="info">{t("hardwareNote")}</Note>}
-
-        <ul className="m-0 list-none p-0 px-1">
-          <Check
-            ok={loc === "granted"}
-            action={loc !== "granted" && loc !== "off" && (
-              <button type="button" onClick={onPermissions} className="min-h-11 rounded-xl bg-ink px-5 font-bold text-white">{t("fix")}</button>
-            )}
-          >
-            {loc === "off" ? t("locationOff") : loc === "granted" ? t("gpsReady") : t("locationDenied")}
-          </Check>
-          <Check ok={online}>{online ? t("online") : t("offline")}</Check>
-          {pending > 0 && <li className="min-h-11 text-base font-semibold text-warn">{t("waitingUpload", { n: pending })}</li>}
-        </ul>
-        {!isNative && <Note tone="info">{t("webOnly")}</Note>}
-      </main>
-
-      {bus && (
-        <footer className="safe-bottom sticky bottom-0 mt-auto border-t border-line bg-white px-5 pt-4">
-          <div className="mx-auto grid max-w-lg gap-3">
-            {startError && <Note tone="bad">{startError}</Note>}
+            <p className="m-0 flex flex-wrap items-baseline justify-between gap-x-3">
+              <strong className="text-2xl font-extrabold tracking-wide wrap-anywhere">{bus.regNo}</strong>
+              <span className="text-base text-mute">{route?.name || [bus.name, bus.type].filter(Boolean).join(" · ")}</span>
+            </p>
             {openTrip ? (
-              <Note>{t("tripRunning")}</Note>
+              <div className="mt-3"><Note>{t("tripRunning")}</Note></div>
             ) : (
-              <div role="radiogroup" aria-label={t("session")} className="grid grid-cols-2 gap-2 rounded-2xl bg-paper p-1.5">
+              <div role="radiogroup" aria-label={t("session")} className="mt-3 grid grid-cols-2 gap-2 rounded-2xl bg-paper p-1.5">
                 {["PICKUP", "DROP"].map((s) => (
                   <button
                     key={s}
@@ -140,12 +102,58 @@ export default function Home({ data, loc, error, loading, openTrip, onRefresh, o
                 ))}
               </div>
             )}
-            <Button tone="bus" disabled={busy} onClick={go} className="min-h-20 text-2xl font-extrabold">
+            <Button tone="bus" disabled={busy} onClick={go} className="mt-3 min-h-20 text-2xl font-extrabold">
               {busy ? t("starting") : openTrip ? t("continueTrip") : t("startTrip")}
             </Button>
-          </div>
-        </footer>
-      )}
+            {startError && <div className="mt-3"><Note tone="bad">{startError}</Note></div>}
+            {route?.notComing?.[now] > 0 && (
+              <p className="mt-3 mb-0 text-base font-bold text-warn">{t("nNotComing", { n: route.notComing[now] })}</p>
+            )}
+            {(loc !== "granted" || !online || pending > 0) && (
+              <ul className="mt-3 mb-0 list-none border-t border-line p-0 pt-2">
+                {loc !== "granted" && (
+                  <Check action={loc !== "off" && <button type="button" onClick={onPermissions} className="min-h-11 rounded-xl bg-ink px-5 font-bold text-white">{t("fix")}</button>}>
+                    {t(loc === "off" ? "locationOff" : "locationDenied")}
+                  </Check>
+                )}
+                {!online && <Check>{t("offline")}</Check>}
+                {pending > 0 && <li className="min-h-11 text-base font-semibold text-warn">{t("waitingUpload", { n: pending })}</li>}
+              </ul>
+            )}
+          </Card>
+        )}
+        {bus?.trackingSource === "HARDWARE" && <Note tone="info">{t("hardwareNote")}</Note>}
+
+        {bus && <RecordCards bus={bus} onOpen={onOpen} />}
+        <MyRecords onOpen={onOpen} />
+        {bus && (
+          <Card>
+            <h2 className="m-0 text-base font-medium text-mute">{t("route")}</h2>
+            {route ? (
+              <>
+                <p className="m-0 text-lg font-bold wrap-anywhere">{route.name}</p>
+                <dl className="mt-2 mb-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-base">
+                  {roundOf(route, now).map(([label, name]) => (
+                    <div key={label} className="contents">
+                      <dt className="text-mute">{label}</dt>
+                      <dd className="m-0 font-semibold wrap-anywhere">{name}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </>
+            ) : (
+              <p className="m-0 text-base">{t("noRoute")}</p>
+            )}
+            {loc === "granted" && online && (
+              <ul className="mt-3 mb-0 list-none border-t border-line p-0 pt-2">
+                <Check ok>{t("gpsReady")}</Check>
+                <Check ok>{t("online")}</Check>
+              </ul>
+            )}
+          </Card>
+        )}
+        {!isNative && <Note tone="info">{t("webOnly")}</Note>}
+      </main>
     </div>
   );
 }

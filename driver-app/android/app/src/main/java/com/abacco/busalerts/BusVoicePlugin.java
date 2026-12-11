@@ -57,7 +57,7 @@ public class BusVoicePlugin extends Plugin {
             return;
         }
         JSObject out = new JSObject();
-        for (String lang : new String[] { "en", "hi", "te" }) out.put(lang, speaker.isReady() && speaker.hasVoice(lang));
+        for (String lang : new String[] { "en", "kn", "hi", "te" }) out.put(lang, speaker.isReady() && speaker.hasVoice(lang));
         call.resolve(out);
     }
 

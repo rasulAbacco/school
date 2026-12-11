@@ -24,6 +24,11 @@ Try it on a copy of the database before the live one.
    ```bash
    cd server && psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/driver_app_release_3.sql
    ```
+   Then the tables for KM readings, fuel, weekly checks and expenses (if releases
+   1 to 3 are already live, this is the only one needed):
+   ```bash
+   cd server && psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/driver_app_release_4.sql
+   ```
 3. Add `https://localhost` to `CLIENT_ORIGIN` in the server's `.env` (the Android
    app's address), unless it is already there.
 4. Deploy the new server code, run `npx prisma generate` and restart.

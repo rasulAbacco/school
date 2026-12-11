@@ -12,6 +12,7 @@ import {
 import { markStudents, notComingCounts, studentsOfTrip } from "./driver.students.js";
 import { reportDelay } from "./driver.delay.js";
 import { raiseAlert, cancelAlert, openAlertOf, publicAlert } from "./driver.alert.js";
+import { addPhoto, addRecord, askCorrection, listRecords, photoFor } from "./driver.records.js";
 import { getRoadGeometry } from "../vehicle/roadRouting.service.js";
 
 const RENEW_BEFORE_SEC = 15 * 24 * 3600;
@@ -209,6 +210,28 @@ export const tripDelay = handle("[driver delay]", async (req, res) => {
   const trip = await tripForUpload(req.driver, req.body?.tripId);
   await reportDelay(trip, req.driver.vehicle, req.body);
   res.json({ success: true });
+});
+
+// ── KM, fuel, weekly check and expenses ──────────────────────────────────────
+// GET /api/driver/records?month=YYYY-MM
+export const recordList = handle("[driver records]", async (req, res) => {
+  res.json({ success: true, data: await listRecords(req.driver, String(req.query.month || "")) });
+});
+// POST /api/driver/records { id, type, date, vehicleId, ... }
+export const recordAdd = handle("[driver record]", async (req, res) => {
+  res.json({ success: true, data: await addRecord(req.driver, req.body) });
+});
+// POST /api/driver/records/:id/corrections { id, values, reason }
+export const recordCorrect = handle("[driver record correction]", async (req, res) => {
+  res.json({ success: true, data: await askCorrection(req.driver, req.params.id, req.body) });
+});
+// POST /api/driver/records/:id/photos?id=&slot= — the JPEG itself is the body
+export const recordPhoto = handle("[driver record photo]", async (req, res) => {
+  res.json({ success: true, data: await addPhoto(req.driver, req.params.id, req.query, req.body) });
+});
+// GET /api/driver/records/photos/:id → { url } that works for a few minutes
+export const recordPhotoUrl = handle("[driver record photo url]", async (req, res) => {
+  res.json({ success: true, data: await photoFor(req.driver, req.params.id) });
 });
 
 // POST /api/driver/sos { id, tripId, latitude?, longitude? }

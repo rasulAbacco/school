@@ -1,3 +1,6 @@
+import { ArrowLeft } from "lucide-react";
+import { t } from "../lib/strings";
+
 export function Button({ tone = "ink", className = "", ...props }) {
   const tones = {
     ink: "bg-ink text-white active:bg-ink-2",
@@ -49,6 +52,28 @@ export function Sheet({ title, children }) {
         <h2 className="m-0 text-2xl font-extrabold">{title}</h2>
         {children}
       </div>
+    </div>
+  );
+}
+
+/** A screen with a title and a way back */
+export function Page({ title, onBack, children, footer }) {
+  return (
+    <div className="flex min-h-dvh flex-col">
+      <header className="safe-top sticky top-0 z-[5] bg-ink px-3 pb-3 text-white">
+        <div className="mx-auto flex max-w-lg items-center gap-2">
+          <button type="button" aria-label={t("back")} onClick={onBack} className="flex size-12 shrink-0 items-center justify-center rounded-full active:bg-ink-2">
+            <ArrowLeft size={26} />
+          </button>
+          <h1 className="m-0 text-2xl font-extrabold">{title}</h1>
+        </div>
+      </header>
+      <main className="mx-auto grid w-full max-w-lg content-start gap-5 px-5 py-5">{children}</main>
+      {footer && (
+        <footer className="safe-bottom sticky bottom-0 mt-auto border-t border-line bg-white px-5 pt-3 [@media(max-height:520px)]:static">
+          <div className="mx-auto grid max-w-lg gap-3">{footer}</div>
+        </footer>
+      )}
     </div>
   );
 }

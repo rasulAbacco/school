@@ -8,7 +8,7 @@ import { Button, Note } from "./ui";
 export function LanguageChoice({ dark = false }) {
   const lang = useLang();
   return (
-    <div role="radiogroup" aria-label={t("language")} className={`grid grid-cols-3 gap-1.5 rounded-2xl p-1.5 ${dark ? "bg-ink-2" : "bg-paper"}`}>
+    <div role="radiogroup" aria-label={t("language")} className={`grid grid-cols-2 gap-1.5 min-[400px]:grid-cols-4 rounded-2xl p-1.5 ${dark ? "bg-ink-2" : "bg-paper"}`}>
       {Object.entries(LANG_NAMES).map(([code, name]) => (
         <button
           key={code}

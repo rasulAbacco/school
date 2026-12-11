@@ -247,7 +247,7 @@ public final class BusSpeaker {
     };
 
     static Locale localeOf(String lang) {
-        return new Locale("hi".equals(lang) || "te".equals(lang) ? lang : "en", "IN");
+        return new Locale("hi".equals(lang) || "te".equals(lang) || "kn".equals(lang) ? lang : "en", "IN");
     }
 
     private boolean useLanguage(String lang) {
@@ -255,7 +255,7 @@ public final class BusSpeaker {
         if (tts.setLanguage(locale) < TextToSpeech.LANG_AVAILABLE) return false;
         Voice best = bestVoice(locale);
         if (best != null) tts.setVoice(best);
-        tts.setSpeechRate("te".equals(lang) ? 0.9f : 0.95f);
+        tts.setSpeechRate("te".equals(lang) || "kn".equals(lang) ? 0.9f : 0.95f);
         return true;
     }
 

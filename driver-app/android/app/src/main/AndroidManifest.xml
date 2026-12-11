@@ -45,8 +45,12 @@
             tools:node="remove" />
     </application>
 
-    <!-- Text-to-speech of the phone (BusSpeaker.java) -->
     <queries>
+        <!-- Photos of the meter and bills: taken by the phone's own camera app -->
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+        <!-- Text-to-speech of the phone (BusSpeaker.java) -->
         <intent>
             <action android:name="android.intent.action.TTS_SERVICE" />
         </intent>
