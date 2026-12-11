@@ -6,6 +6,7 @@ import {
   ridersForRoute,
   sendBusNotification,
 } from "../vehicle/busNotify.service.js";
+import { absentStudents } from "../vehicle/busAbsence.service.js";
 
 const MAX_MARKS = 200;
 const statusesFor = (session) =>
@@ -54,10 +55,28 @@ export async function studentsOfTrip(trip) {
       }),
     ]);
     const status = new Map(marks.map((m) => [m.studentId, m.status]));
-    return riders.map((r) => ({ ...r, status: status.get(r.id) || null }));
+    const away = await absentStudents(riders.map((r) => r.id), trip.session);
+    return riders.map((r) => ({
+      ...r,
+      status: status.get(r.id) || null,
+      notComing: away.has(r.id), // the parent said so
+    }));
   } catch (err) {
     console.error("[driver students]", err.message);
     return null;
+  }
+}
+
+/** How many riders do not come today: { PICKUP, DROP } */
+export async function notComingCounts(routeId) {
+  const count = async (session) =>
+    (await absentStudents((await ridersOf(routeId, session)).map((r) => r.id), session)).size;
+  try {
+    const [PICKUP, DROP] = await Promise.all([count("PICKUP"), count("DROP")]);
+    return { PICKUP, DROP };
+  } catch (err) {
+    console.error("[driver students]", err.message);
+    return { PICKUP: 0, DROP: 0 };
   }
 }
 
@@ -115,7 +134,13 @@ const clock = (d) =>
 
 async function tellParents(trip, bus, changed) {
   const byStudent = new Map(changed.map((c) => [c.rider.id, c]));
-  const links = (await ridersForRoute(trip.routeId, trip.session)).filter((l) => byStudent.has(l.studentId));
+  const away = await absentStudents([...byStudent.keys()], trip.session);
+  const links = (await ridersForRoute(trip.routeId, trip.session)).filter(
+    (l) =>
+      byStudent.has(l.studentId) &&
+      // "Your child is absent" is no news to a parent who said so
+      !(byStudent.get(l.studentId).status === "ABSENT" && away.has(l.studentId)),
+  );
   const langs = await getParentLanguages(links.map((l) => l.parentId));
   for (const l of links) {
     const { rider, status, markedAt } = byStudent.get(l.studentId);

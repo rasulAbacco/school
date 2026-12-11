@@ -144,6 +144,8 @@ export async function pushToParent(parentId, alert) {
     messageEn: String(alert.messageEn || alert.message || ""),
     lang: String(alert.lang || "en"),
     speak: "1",
+    // [{ lang, text }] in the order to read aloud. Older app versions read `message`.
+    speech: JSON.stringify(alert.speech || []),
   };
 
   const android = tokens

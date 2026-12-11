@@ -4,6 +4,9 @@ import { ArrowLeft, Check, X } from "lucide-react";
 import { isWaiting, markStudent, statusOf, useSafety } from "../lib/safety";
 import { t } from "../lib/strings";
 
+/** Still to be marked? A child whose parent said "not coming" is not missing. */
+export const isOpen = (safety, s) => !statusOf(safety, s) && !s.notComing;
+
 export const presentStatus = (session) => (session === "DROP" ? "DROPPED" : "BOARDED");
 
 /** [{ id, name, students }] in travel order; stops without a map position come last */
@@ -51,7 +54,7 @@ export default function Students({ trip, route, stopId, atStop, online, onClose 
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-8">
         {!groups.length && <p className="mt-8 text-center text-lg text-mute">{t("noStudents")}</p>}
         {groups.map((g) => {
-          const open = g.students.filter((s) => !statusOf(safety, s));
+          const open = g.students.filter((s) => isOpen(safety, s));
           return (
             <section key={g.id} ref={g.id === stopId ? focus : null} className="pt-5">
               <div className="mb-2 flex min-h-12 items-center justify-between gap-3">
@@ -74,6 +77,7 @@ export default function Students({ trip, route, stopId, atStop, online, onClose 
                         <span className="min-w-0 wrap-anywhere">{s.name}</span>
                         {isWaiting(safety, s.id) && !online && <span className="shrink-0 text-sm font-semibold text-warn">{t("waiting")}</span>}
                       </p>
+                      {s.notComing && !status && <p className="mt-0 mb-2.5 text-base font-bold text-warn">{t("notComing")}</p>}
                       <div className="flex gap-2.5">
                         <Choice tone="ok" icon={Check} on={status === present} label={t(present)} name={s.name} onClick={() => markStudent(trip.id, s, present)} />
                         <Choice tone="bad" icon={X} on={status === "ABSENT"} label={t(`ABSENT_${trip.session}`)} name={s.name} onClick={() => markStudent(trip.id, s, "ABSENT")} />

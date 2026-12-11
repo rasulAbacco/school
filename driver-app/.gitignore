@@ -5,7 +5,8 @@ dist/
 !.env.example
 *.jks
 *.keystore
-keystore.properties
+keystore.properties*
+!keystore.properties.example
 android/.gradle/
 android/build/
 android/app/build/

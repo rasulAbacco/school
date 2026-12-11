@@ -1,5 +1,9 @@
-// Every text the driver sees. To add Hindi or Telugu later: copy `en`,
-// translate the values, add it to LANGS and call setLang("hi").
+// Every text the driver sees. To add a language: copy lang/hi.js, translate the
+// values and add it to LANGS and LANG_NAMES. No Capacitor imports: tested with Node.
+import { useSyncExternalStore } from "react";
+import hi from "./lang/hi.js";
+import te from "./lang/te.js";
+
 const en = {
   appName: "School Bus Driver",
   // login
@@ -34,6 +38,12 @@ const en = {
   route: "Route",
   from: "From",
   to: "To",
+  first_PICKUP: "First pickup",
+  last_PICKUP: "Last pickup",
+  first_DROP: "First drop",
+  last_DROP: "Last drop",
+  only_PICKUP: "Pickup",
+  only_DROP: "Drop",
   noBus: "No bus is assigned to you yet. Please contact your school.",
   noRoute: "No route is linked to this bus. You can still start a trip.",
   hardwareNote: "Your school still uses the GPS device in this bus on the map. Your trip is recorded too.",
@@ -85,6 +95,9 @@ const en = {
   nextStop: "Next stop",
   atStop: "At stop",
   stopOf: "Stop {n} of {total}",
+  toSchool_PICKUP: "Pickups done · Go to school",
+  toSchool_DROP: "Drops done · Back to school",
+  atSchool: "At school · You can end the trip",
   metresAway: "{n} m away",
   kmAway: "{n} km away",
   allStopsDone: "All stops reached",
@@ -92,6 +105,8 @@ const en = {
   stopsLoading: "Loading stops…",
   stopsFailed: "Stops could not be loaded. It will keep trying.",
   kmh: "km/h",
+  min: "{n} min",
+  hourMin: "{h} h {n} min",
   // students
   students: "Students",
   studentsLeft: "{n} to mark",
@@ -111,6 +126,40 @@ const en = {
   unmarked: "Students not marked yet: {n}. Check that no child is still on the bus.",
   checkStudents: "Check students",
   noChild: "Check that no child is still on the bus.",
+  notComing: "Not coming today (told by parent)",
+  nNotComing: "Not coming today: {n}",
+  // bus is late
+  late: "Bus is late",
+  lateQuestion: "Why is the bus late?",
+  lateExplain: "Parents who are still waiting get a message.",
+  late_TRAFFIC: "Traffic jam",
+  late_BREAKDOWN: "Breakdown",
+  late_ROAD: "Road closed",
+  late_WEATHER: "Heavy rain",
+  late_OTHER: "Other reason",
+  lateHow: "How late?",
+  lateUnknown: "Not sure",
+  lateSend: "Tell parents",
+  lateSent: "Parents were told: {reason}, {when}",
+  lateWaiting: "No internet. Parents are told as soon as it is back.",
+  lateFailed: "The message could not be sent. Call your school.",
+  finishNote: "The trip is finished. Press End trip. Otherwise it ends by itself in a few minutes.",
+  // voice and language
+  voice: "Voice",
+  voiceHint: "Says the name of the next stop",
+  on: "On",
+  off: "Off",
+  voiceMissing: "This voice is not on your phone yet.",
+  voiceGet: "Download the voice (free)",
+  language: "Language",
+  say_test: "Voice is on.",
+  say_next: "Next stop, {stop}.",
+  say_at: "{stop}. You have arrived.",
+  say_school_PICKUP: "All stops are done. Now go to school.",
+  say_school_DROP: "All stops are done. Now go back to school.",
+  say_finished: "You are at school. Check that no child is on the bus, then end the trip.",
+  say_done: "All stops are done.",
+  say_remind: "Your trip is still running. Please end the trip.",
   // sos
   sos: "SOS",
   sosQuestion: "Do you need help?",
@@ -140,7 +189,7 @@ const en = {
   ending: "Ending…",
   tripEnded: "Trip ended.",
   tripEndedOffline: "Trip ended. It will be reported when the internet is back.",
-  tripClosedBySchool: "This trip was ended by the school.",
+  tripClosedBySchool: "This trip was ended: by itself or by the school.",
   notiTitle: "Bus trip is running",
   notiText: "Sharing the location of {bus}. Open the app to end the trip.",
   // profile
@@ -168,14 +217,41 @@ const en = {
   minAgo: "{n} min ago",
 };
 
-const LANGS = { en };
-let current = en;
-export const setLang = (code) => {
-  current = LANGS[code] || en;
+export const LANGS = { en, hi, te };
+export const LANG_NAMES = { en: "English", hi: "हिन्दी", te: "తెలుగు" };
+
+let code = "en";
+let keep = () => {};
+const listeners = new Set();
+export const getLang = () => code;
+export const setLang = (next) => {
+  code = LANGS[next] ? next : "en";
+  if (typeof document !== "undefined") document.documentElement.lang = code;
+  listeners.forEach((fn) => fn());
+  keep(code);
 };
+export const useLang = () =>
+  useSyncExternalStore((fn) => (listeners.add(fn), () => listeners.delete(fn)), getLang);
+/** At start: the saved choice, else the language of the phone */
+export function initLang(saved, save) {
+  setLang(saved || (typeof navigator === "undefined" ? "en" : navigator.language?.slice(0, 2)));
+  keep = save;
+}
+
+// Answers of the server are English: the ones a driver can meet, by their text
+const SERVER = {
+  "Wrong mobile number or password": ["मोबाइल नंबर या पासवर्ड गलत है।", "మొబైల్ నంబర్ లేదా పాస్‌వర్డ్ తప్పు."],
+  "Too many wrong attempts. Try again in 15 minutes": ["बहुत बार गलत डाला गया। 15 मिनट बाद कोशिश करें।", "చాలాసార్లు తప్పుగా ఇచ్చారు. 15 నిమిషాల తర్వాత ప్రయత్నించండి."],
+  "Your account is inactive. Contact your school": ["आपका खाता बंद है। स्कूल से बात करें।", "మీ అకౌంట్ ఆపేశారు. స్కూల్ వాళ్ళతో మాట్లాడండి."],
+  "No active bus is assigned to you. Contact your school": ["आपको कोई चालू बस नहीं दी गई है। स्कूल से बात करें।", "మీకు బస్సు ఇవ్వలేదు. స్కూల్ వాళ్ళతో మాట్లాడండి."],
+  "A trip is already running on this bus": ["इस बस की एक ट्रिप पहले से चल रही है।", "ఈ బస్సు ట్రిప్ ఇప్పటికే నడుస్తోంది."],
+  "End the trip before logging out": [hi.logoutTrip, te.logoutTrip],
+  "Server busy, try again": [hi.errServer, te.errServer],
+};
+export const fromServer = (text) => SERVER[text]?.[["hi", "te"].indexOf(code)] ?? text;
 
 export const t = (key, values) =>
-  (current[key] ?? en[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => values?.[k] ?? "");
+  (LANGS[code][key] ?? en[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => values?.[k] ?? "");
 
 export const ago = (ms) => {
   if (!ms) return t("notYet");

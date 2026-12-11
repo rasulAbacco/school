@@ -1,4 +1,4 @@
-// Students on the bus and SOS. Everything is stored on the phone first and sent
+// Students on the bus, "bus is late" and SOS. Everything is stored on the phone first and sent
 // again until the server has it, also when the internet is away.
 import { useSyncExternalStore } from "react";
 import { api, getToken } from "./api";
@@ -8,15 +8,18 @@ import { getTracker, whereNow } from "./tracker";
 
 const TICK_MS = 2000;
 const CHECK_SOS_MS = 8000;
+const LATE_OLD_MS = 20 * 60 * 1000; // news this old would only confuse parents
 
-// marks: shown status per student; queue: not yet on the server; sos: see sendSos
-let state = { tripId: null, marks: {}, queue: [], sos: null };
+// marks: shown status per student; queue: not yet on the server; sos: see sendSos;
+// late: { id, tripId, reason, minutes, at, sent, failed }
+let state = { tripId: null, marks: {}, queue: [], sos: null, late: null };
 const listeners = new Set();
 const set = (patch) => {
   state = { ...state, ...patch };
   listeners.forEach((fn) => fn());
   if (patch.queue) save("markQueue", patch.queue.length ? patch.queue : null);
   if ("sos" in patch) save("sos", patch.sos);
+  if ("late" in patch) save("late", patch.late);
 };
 export const useSafety = () =>
   useSyncExternalStore((fn) => (listeners.add(fn), () => listeners.delete(fn)), () => state);
@@ -74,6 +77,29 @@ async function send(hurry) {
   }
 }
 
+// ── Bus is late ──────────────────────────────────────────────────────────────
+export function reportLate(tripId, reason, minutes) {
+  set({ late: { id: crypto.randomUUID(), tripId, reason, minutes, at: Date.now() } });
+  pushLate();
+}
+let telling = false;
+async function pushLate() {
+  const { late } = state;
+  if (telling || !late || late.sent || late.failed || !getToken()) return;
+  if (Date.now() - late.at > LATE_OLD_MS) return set({ late: null });
+  telling = true;
+  const result = (patch) => state.late?.id === late.id && set({ late: { ...late, ...patch } });
+  try {
+    const { id, tripId, reason, minutes } = late;
+    await api("POST", "/trip/delay", { id, tripId, reason, ...(minutes ? { minutes } : {}) });
+    result({ sent: true });
+  } catch (e) {
+    if ([400, 404, 410, 429].includes(e.status)) result({ failed: true });
+  }
+  telling = false;
+}
+export const closeLate = () => set({ late: null });
+
 // ── SOS ──────────────────────────────────────────────────────────────────────
 /** sos: { id, tripId, at, sent, seenAt, resolvedAt } */
 export function sendSos(tripId) {
@@ -115,12 +141,13 @@ async function checkSos() {
 
 // ── Start-up / end ───────────────────────────────────────────────────────────
 export async function initSafety() {
-  state = { ...state, queue: (await load("markQueue")) || [], sos: await load("sos") };
+  state = { ...state, queue: (await load("markQueue")) || [], sos: await load("sos"), late: await load("late") };
   listeners.forEach((fn) => fn());
   let checked = 0;
   setInterval(() => {
     const { trip, online } = getTracker();
     if (state.sos && !state.sos.sent) pushSos(); // also when the phone only thinks it is offline
+    if (online && state.late) pushLate();
     if (online && state.queue.length) flushMarks(!trip);
     if (state.sos?.sent && Date.now() - checked > CHECK_SOS_MS) {
       checked = Date.now();
@@ -128,4 +155,4 @@ export async function initSafety() {
     }
   }, TICK_MS);
 }
-export const clearSafety = () => set({ tripId: null, marks: {}, queue: [], sos: null });
+export const clearSafety = () => set({ tripId: null, marks: {}, queue: [], sos: null, late: null });

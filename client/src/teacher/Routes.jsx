@@ -2,23 +2,26 @@
 import React from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
 import PageLayout from "./components/PageLayout";
+import { lazyPage } from "../shared/lazyPage";
 
-import Dashboard from "./dashboard/Dashboard";
-import Attendance from "./pages/Attendance/Attendance";
-import CurriculumPage from "./pages/curriculum/CurriculumPage";
-import ActivitiesAndEvents from "./pages/Activities/index";
-import AwardsPage from "./pages/awardspage/Awardspage";
-import OnlineClassesPage from "./pages/onlineClasses/OnlineClassesPage";
-import TimetablePage from "./pages/timetable/TimetablePage";
-import Result from "./pages/result/Result"
-import CertificatesUploadPage from "./pages/Certificates/CertificatesUploadPage";
-import AssignmentsPage from "./pages/assignments/AssignmentsPage";
-import TeacherChatPage from "./pages/chat/TeacherChatPage";
-import TeacherHolidayPage from "./pages/holidays/HolidayPage";
-import TeacherProfilePage from "./pages/profile/profile.jsx";
-import SubmissionsViewPage from "./pages/assignments/SubmissionsViewPage";
-  import GalleryViewer from "../shared/components/GalleryViewer";
-  import GalleryVideos from "../shared/components/GalleryVideos";
+// Each page is loaded when it is opened, so the app starts quickly
+const Dashboard = lazyPage(() => import("./dashboard/Dashboard"));
+const Attendance = lazyPage(() => import("./pages/Attendance/Attendance"));
+const CurriculumPage = lazyPage(() => import("./pages/curriculum/CurriculumPage"));
+const ActivitiesAndEvents = lazyPage(() => import("./pages/Activities/index"));
+const AwardsPage = lazyPage(() => import("./pages/awardspage/Awardspage"));
+const OnlineClassesPage = lazyPage(() => import("./pages/onlineClasses/OnlineClassesPage"));
+const TimetablePage = lazyPage(() => import("./pages/timetable/TimetablePage"));
+const Result = lazyPage(() => import("./pages/result/Result"));
+const CertificatesUploadPage = lazyPage(() => import("./pages/Certificates/CertificatesUploadPage"));
+const AssignmentsPage = lazyPage(() => import("./pages/assignments/AssignmentsPage"));
+const TeacherChatPage = lazyPage(() => import("./pages/chat/TeacherChatPage"));
+const TeacherHolidayPage = lazyPage(() => import("./pages/holidays/HolidayPage"));
+const TeacherProfilePage = lazyPage(() => import("./pages/profile/profile.jsx"));
+const SubmissionsViewPage = lazyPage(() => import("./pages/assignments/SubmissionsViewPage"));
+const GalleryViewer = lazyPage(() => import("../shared/components/GalleryViewer"));
+const GalleryVideos = lazyPage(() => import("../shared/components/GalleryVideos"));
+
 function TeacherRoutes() {
   return (
     <PageLayout>

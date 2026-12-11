@@ -1,13 +1,21 @@
 package com.abacco.schoolapp;
 
 import android.content.pm.ApplicationInfo;
+import android.os.Bundle;
 import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 
+import com.abacco.busalerts.BusVoicePlugin;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(BusVoicePlugin.class); // reads bus alerts aloud
+        super.onCreate(savedInstanceState);
+    }
 
     @Override
     public void onStart() {

@@ -1,6 +1,7 @@
  
 import express from "express";
 import authMiddleware from "../../middlewares/authMiddleware.js";
+import { authorizeRoles } from "../../middlewares/roleMiddleware.js";
 
 import {
   createSchool,
@@ -23,6 +24,7 @@ router.get(
 router.post(
   "/",
   authMiddleware,
+  authorizeRoles("SUPER_ADMIN"),
   createSchool
 );
 
@@ -44,6 +46,7 @@ router.get(
 router.put(
   "/:id",
   authMiddleware,
+  authorizeRoles("SUPER_ADMIN"),
   updateSchool
 );
 
@@ -51,6 +54,7 @@ router.put(
 router.patch(
   "/:id",
   authMiddleware,
+  authorizeRoles("SUPER_ADMIN"),
   updateSchool
 );
 

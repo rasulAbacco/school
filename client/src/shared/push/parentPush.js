@@ -3,7 +3,7 @@
 // Capacitor app ↔ Firebase push for parents.
 //   registerParentPush()   ask permission, get the FCM token, send it to the server
 //   unregisterParentPush() call on logout so the phone stops getting alerts
-//   speakNative(text, lang) native text-to-speech (WebView has no speech API)
+//   speakNative(lines)     native text-to-speech (WebView has no speech API)
 //
 // Needs (in the client project):
 //   npm i @capacitor/push-notifications @capacitor-community/text-to-speech
@@ -11,7 +11,7 @@
 // On the web (browser) these functions do nothing / fall back gracefully.
 // ═══════════════════════════════════════════════════════════════════════════════
 
-import { Capacitor } from "@capacitor/core";
+import { Capacitor, registerPlugin } from "@capacitor/core";
 import { PushNotifications } from "@capacitor/push-notifications";
 import { TextToSpeech } from "@capacitor-community/text-to-speech";
 import { API_URL, fetchJson, authHeaders } from "../liveTracking/liveTracking";
@@ -103,50 +103,47 @@ export async function unregisterParentPush() {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Native text-to-speech (queued). lang: en | hi | te
+// Voice. lines: [{ lang: "en" | "hi" | "te", text }], read in this order.
+// BusVoice is our own native part (android/…/busalerts/BusVoicePlugin.java): it
+// picks the best voice on the phone and never says the same alert twice.
 // ─────────────────────────────────────────────────────────────────────────────
+const BusVoice = registerPlugin("BusVoice");
+const hasBusVoice = () => Capacitor.isPluginAvailable("BusVoice");
 const LOCALE = { en: "en-IN", hi: "hi-IN", te: "te-IN" };
 let queue = Promise.resolve();
 
-export function speakNative(
-  text,
-  lang = "en",
-  { fallbackEn = null, interrupt = false } = {},
-) {
-  if (!text) return Promise.resolve();
+export function speakNative(lines, { id = null, interrupt = false } = {}) {
+  if (hasBusVoice())
+    return BusVoice.speak({ id, lines, interrupt }).catch((e) =>
+      console.warn("[voice]", e.message),
+    );
+  // App built without BusVoice (iOS, or an older Android project)
   if (interrupt) {
     TextToSpeech.stop().catch(() => {});
     queue = Promise.resolve();
   }
-  queue = queue.then(async () => {
-    try {
-      const locale = LOCALE[lang] || "en-IN";
-      let supported = true;
-      if (lang !== "en") {
-        try {
-          const r = await TextToSpeech.isLanguageSupported({ lang: locale });
-          supported = r?.supported !== false;
-        } catch {
-          /* assume supported */
-        }
+  for (const { lang, text } of lines)
+    queue = queue.then(async () => {
+      try {
+        const locale = LOCALE[lang] || LOCALE.en;
+        const r = await TextToSpeech.isLanguageSupported({ lang: locale }).catch(() => null);
+        if (r?.supported === false) return;
+        await TextToSpeech.speak({ text, lang: locale, rate: 0.95, category: "playback" });
+      } catch (e) {
+        console.warn("[voice]", e.message);
       }
-      if (supported)
-        await TextToSpeech.speak({
-          text,
-          lang: locale,
-          rate: 0.95,
-          category: "playback",
-        });
-      else if (fallbackEn)
-        await TextToSpeech.speak({
-          text: fallbackEn,
-          lang: "en-IN",
-          rate: 0.95,
-          category: "playback",
-        });
-    } catch (e) {
-      console.warn("[tts]", e.message);
-    }
-  });
+    });
   return queue;
 }
+
+/** Voice on or off, also for alerts that arrive while the app is closed */
+export const setNativeVoice = (on) =>
+  hasBusVoice() ? BusVoice.setEnabled({ on }).catch(() => {}) : null;
+export const stopNativeVoice = () =>
+  (hasBusVoice() ? BusVoice : TextToSpeech).stop().catch(() => {});
+/** { en, hi, te, silent }: languages this phone can speak, and is it on silent; null = not known */
+export const nativeVoices = () =>
+  hasBusVoice() ? BusVoice.status().catch(() => null) : Promise.resolve(null);
+export const installNativeVoices = () => BusVoice.installVoices();
+/** Both the native service and the open app get every alert; only with BusVoice is it said once */
+export const nativeSpeaksInBackground = () => isNativeApp() && !hasBusVoice();

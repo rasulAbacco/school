@@ -3,6 +3,7 @@ import { Outlet } from "react-router-dom";
 import Sidebar from "./Sidebar";
 import Navbar from "./Navbar";
 import { getUser } from "../../auth/storage";
+import { BusAlertsProvider } from "./BusAlerts";
 
 function PageLayout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -25,6 +26,7 @@ function PageLayout() {
   }, []);
 
   return (
+    <BusAlertsProvider>
     <div className="flex h-screen overflow-hidden" style={{ background: "#EDF3FA" }}>
       
       {/* Sidebar */}
@@ -48,6 +50,7 @@ function PageLayout() {
         </main>
       </div>
     </div>
+    </BusAlertsProvider>
   );
 }
 

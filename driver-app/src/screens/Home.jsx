@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowDown, CircleAlert, CircleCheck, RefreshCw, UserRound } from "lucide-react";
+import { CircleAlert, CircleCheck, RefreshCw, UserRound } from "lucide-react";
 import { continueTrip, isNative, startTrip, useTracker } from "../lib/tracker";
 import { t } from "../lib/strings";
 import { Button, Card, Note } from "../components/ui";
@@ -15,6 +15,19 @@ function Check({ ok, children, action }) {
       {action}
     </li>
   );
+}
+
+/** [label, stop] for each line of the round: school, first and last stop, school */
+function roundOf(route, session) {
+  const all = route?.rounds?.[session] || [];
+  if (!all.length) return [];
+  const real = all.filter((s) => !s.isSchool);
+  const rows = [];
+  if (all[0].isSchool) rows.push([t("from"), all[0].name]);
+  if (real.length === 1) rows.push([t(`only_${session}`), real[0].name]);
+  if (real.length > 1) rows.push([t(`first_${session}`), real[0].name], [t(`last_${session}`), real.at(-1).name]);
+  if (all.length > 1 && all.at(-1).isSchool) rows.push([t("to"), all.at(-1).name]);
+  return rows;
 }
 
 export default function Home({ data, loc, error, loading, openTrip, onRefresh, onProfile, onPermissions }) {
@@ -70,13 +83,16 @@ export default function Home({ data, loc, error, loading, openTrip, onRefresh, o
                 <>
                   <p className="m-0 text-base text-mute">{t("route")}</p>
                   <p className="m-0 text-lg font-bold wrap-anywhere">{route.name}</p>
-                  {route.start && (
-                    <div className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-base">
-                      <span className="text-mute">{t("from")}</span>
-                      <span className="font-semibold wrap-anywhere">{route.session === session ? route.start : route.destination}</span>
-                      <span className="text-mute"><ArrowDown size={16} aria-hidden className="mr-1 inline" />{t("to")}</span>
-                      <span className="font-semibold wrap-anywhere">{route.session === session ? route.destination : route.start}</span>
-                    </div>
+                  <dl className="mt-2 mb-0 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-base">
+                    {roundOf(route, openTrip?.session || session).map(([label, name]) => (
+                      <div key={label} className="contents">
+                        <dt className="text-mute">{label}</dt>
+                        <dd className="m-0 font-semibold wrap-anywhere">{name}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                  {route.notComing?.[openTrip?.session || session] > 0 && (
+                    <p className="mt-3 mb-0 text-base font-bold text-warn">{t("nNotComing", { n: route.notComing[openTrip?.session || session] })}</p>
                   )}
                 </>
               ) : (

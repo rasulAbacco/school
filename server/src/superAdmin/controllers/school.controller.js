@@ -255,9 +255,14 @@ export const getSchoolById = async (req, res) => {
   }
 };
 
+// The only fields a school edit may change (never id, owner or counters)
+const EDITABLE_FIELDS = [
+  "name", "type", "email", "phone", "address", "city", "state", "isActive",
+];
+
 /**
  * ============================================================
- * ✅ UPDATE SCHOOL
+ * ✅ UPDATE SCHOOL (Super Admin Only, own schools)
  * PUT /api/schools/:id
  * ============================================================
  */
@@ -271,8 +276,21 @@ export const updateSchool = async (req, res) => {
         message: `Invalid school type. Must be one of: ${VALID_SCHOOL_TYPES.join(", ")}`,
       });
     }
-await createFullSchoolBackup(id);
-    const updatedSchool = await prisma.school.update({ where: { id }, data: req.body });
+
+    const own =
+      universityId &&
+      (await prisma.school.findFirst({
+        where: { id, universityId },
+        select: { id: true },
+      }));
+    if (!own) return res.status(404).json({ message: "School not found" });
+
+    const data = Object.fromEntries(
+      EDITABLE_FIELDS.filter((k) => req.body[k] !== undefined).map((k) => [k, req.body[k]]),
+    );
+
+    await createFullSchoolBackup(id);
+    const updatedSchool = await prisma.school.update({ where: { id }, data });
 
     await redisClient.del(`schools:${universityId}`);
 

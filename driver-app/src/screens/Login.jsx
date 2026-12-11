@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { BusFront } from "lucide-react";
 import { Device } from "@capacitor/device";
 import { api, setToken } from "../lib/api";
 import { t } from "../lib/strings";
 import { Button, Note } from "../components/ui";
+import { LanguageChoice } from "../components/Settings";
 
 const field =
   "mt-2 block w-full min-h-14 rounded-2xl border-2 border-line bg-white px-4 text-lg font-semibold text-ink focus:border-ink focus:outline-none";
@@ -40,9 +40,8 @@ export default function Login({ notice, onDone }) {
   return (
     <div className="flex min-h-dvh flex-col bg-ink">
       <header className="safe-top px-6 pb-8 text-white">
-        <span className="mt-6 inline-flex size-16 items-center justify-center rounded-2xl bg-bus text-ink">
-          <BusFront size={36} strokeWidth={2.2} aria-hidden />
-        </span>
+        <div className="mx-auto max-w-lg"><LanguageChoice dark /></div>
+        <img src="/icon.png" alt="" width="72" height="72" className="mt-6 block rounded-2xl" />
         <h1 className="mt-5 mb-0 text-3xl font-extrabold">{t("loginTitle")}</h1>
         <p className="mt-2 mb-0 text-base text-white/80">{t("loginHint")}</p>
       </header>

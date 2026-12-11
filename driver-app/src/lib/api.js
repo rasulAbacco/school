@@ -1,4 +1,4 @@
-import { t } from "./strings";
+import { fromServer, t } from "./strings";
 import { load, save } from "./store";
 
 export const API_URL = (import.meta.env.VITE_API_URL || "").replace(/\/+$/, "");
@@ -44,6 +44,6 @@ export async function api(method, path, body) {
   throw {
     status: res.status,
     code: data.code,
-    message: (res.status < 500 && data.message) || t("errServer"),
+    message: (res.status < 500 && fromServer(data.message)) || t("errServer"),
   };
 }

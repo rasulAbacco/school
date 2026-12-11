@@ -8,34 +8,31 @@ import { connectSocket } from "./socket";
 
 import { getAuth } from "./auth/storage";
 
-// Auth
-import Login from "./auth/Login";
-import AndroidLogin from "./auth/AndroidLogin";
-import Register from "./auth/Register";
-import ForgotPassword from "./auth/ForgotPassword";
-import VerifyOtp from "./auth/VerifyOtp";
-import ResetPassword from "./auth/ResetPassword";
-
-// Private Routes
-import AdminRoutes from "./admin/Routes";
-import StudentRoutes from "./student/Routes";
-import SuperAdminRoutes from "./superAdmin/Routes";
-import TeacherRoutes from "./teacher/Routes";
-import ParentRoutes from "./parent/Routes";
-import FinanceRoutes from "./finance/Routes";
-import BusHeadRoutes from "./busHead/routes/BusHeadRoutes";
-
-// Website / Landing Pages
-import PublicLayout from "./LandingPages/components/PublicLayout";
-import Home from "./LandingPages/Home";
-import Pricing from "./LandingPages/pricing/Pricing";
-import About from "./LandingPages/About";
-import Contact from "./LandingPages/ContactUs";
-import Terms from "./LandingPages/components/terms";
-import FAQ from "./LandingPages/components/FAQ";
-import PrivacyPolicy from "./LandingPages/components/PrivacyPolicy";
-
 import ScrollToTop from "./components/ScrollToTop";
+import { lazyPage } from "./shared/lazyPage";
+
+// Loaded when needed: a parent never downloads the admin pages or the website
+const Login = lazyPage(() => import("./auth/Login"));
+const AndroidLogin = lazyPage(() => import("./auth/AndroidLogin"));
+const Register = lazyPage(() => import("./auth/Register"));
+const ForgotPassword = lazyPage(() => import("./auth/ForgotPassword"));
+const VerifyOtp = lazyPage(() => import("./auth/VerifyOtp"));
+const ResetPassword = lazyPage(() => import("./auth/ResetPassword"));
+const AdminRoutes = lazyPage(() => import("./admin/Routes"));
+const StudentRoutes = lazyPage(() => import("./student/Routes"));
+const SuperAdminRoutes = lazyPage(() => import("./superAdmin/Routes"));
+const TeacherRoutes = lazyPage(() => import("./teacher/Routes"));
+const ParentRoutes = lazyPage(() => import("./parent/Routes"));
+const FinanceRoutes = lazyPage(() => import("./finance/Routes"));
+const BusHeadRoutes = lazyPage(() => import("./busHead/routes/BusHeadRoutes"));
+const PublicLayout = lazyPage(() => import("./LandingPages/components/PublicLayout"));
+const Home = lazyPage(() => import("./LandingPages/Home"));
+const Pricing = lazyPage(() => import("./LandingPages/pricing/Pricing"));
+const About = lazyPage(() => import("./LandingPages/About"));
+const Contact = lazyPage(() => import("./LandingPages/ContactUs"));
+const Terms = lazyPage(() => import("./LandingPages/components/terms"));
+const FAQ = lazyPage(() => import("./LandingPages/components/FAQ"));
+const PrivacyPolicy = lazyPage(() => import("./LandingPages/components/PrivacyPolicy"));
 
 function App() {
   const auth = getAuth();

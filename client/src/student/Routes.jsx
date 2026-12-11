@@ -2,21 +2,24 @@
 import React from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
 import PageLayout from "./components/PageLayout";
+import { lazyPage } from "../shared/lazyPage";
 
-import Dashboard from "./dashboard/Dashboard";
-import Profile from "./pages/profile/profile.jsx";
-import Attendance from "./pages/attendance/Attendance";
-import Marks from "./pages/marks/Marks";
-import TimeTable from "./pages/TimeTable/TimeTable";
-import ActivitiesPage from "./pages/Activities/ActivitiesPage";
-import OnlineClassesPage from "./pages/onlineClasses/OnlineClassesPage";
-import StudentCertificatesPage from "./pages/Certificates/StudentCertificatesPage";
-import HomeworkPage from "./pages/Homework/HomeworkPage.jsx";
-import StudentHolidayPage from "./pages/holidays/HolidayPage";
-import TakeAssignmentPage from "./pages/Homework/TakeAssignmentPage";
-import ExamTimetablePage from "./pages/Exams/ExamTimetable.jsx"; // ← NEW
- import GalleryViewer from "../shared/components/GalleryViewer";
-  import GalleryVideos from "../shared/components/GalleryVideos";
+// Each page is loaded when it is opened, so the app starts quickly
+const Dashboard = lazyPage(() => import("./dashboard/Dashboard"));
+const Profile = lazyPage(() => import("./pages/profile/profile.jsx"));
+const Attendance = lazyPage(() => import("./pages/attendance/Attendance"));
+const Marks = lazyPage(() => import("./pages/marks/Marks"));
+const TimeTable = lazyPage(() => import("./pages/TimeTable/TimeTable"));
+const ActivitiesPage = lazyPage(() => import("./pages/Activities/ActivitiesPage"));
+const OnlineClassesPage = lazyPage(() => import("./pages/onlineClasses/OnlineClassesPage"));
+const StudentCertificatesPage = lazyPage(() => import("./pages/Certificates/StudentCertificatesPage"));
+const HomeworkPage = lazyPage(() => import("./pages/Homework/HomeworkPage.jsx"));
+const StudentHolidayPage = lazyPage(() => import("./pages/holidays/HolidayPage"));
+const TakeAssignmentPage = lazyPage(() => import("./pages/Homework/TakeAssignmentPage"));
+const ExamTimetablePage = lazyPage(() => import("./pages/Exams/ExamTimetable.jsx"));
+const GalleryViewer = lazyPage(() => import("../shared/components/GalleryViewer"));
+const GalleryVideos = lazyPage(() => import("../shared/components/GalleryVideos"));
+
 
 function StudentRoutes() {
   return (

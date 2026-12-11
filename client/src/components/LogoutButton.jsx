@@ -1,7 +1,13 @@
-import { clearAuth } from "../auth/storage";
+import { clearAuth, getAuth } from "../auth/storage";
 
 function LogoutButton() {
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    // This phone must not get the family's bus alerts any more
+    if (getAuth()?.accountType === "parent")
+      await Promise.race([
+        import("../shared/push/parentPush").then((p) => p.unregisterParentPush()).catch(() => {}),
+        new Promise((r) => setTimeout(r, 2000)),
+      ]);
     clearAuth();
    window.location.href = "/";
   };

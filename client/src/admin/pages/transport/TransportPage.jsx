@@ -1,5 +1,5 @@
 // client/src/admin/pages/transport/TransportPage.jsx
-import { useState, useEffect, useCallback, useRef } from "react";
+import { lazy, Suspense, useState, useEffect, useCallback, useRef } from "react";
 import {
   Bus, MapPin, Users, Plus, Pencil, Trash2,
   X, Check, Loader2, AlertCircle, RefreshCw,
@@ -9,6 +9,8 @@ import {
   ToggleLeft, ToggleRight, Power,
 } from "lucide-react";
 import { getToken } from "../../../auth/storage";
+
+const MapPicker = lazy(() => import("../../../shared/liveTracking/MapPicker"));
 
 const API_URL     = import.meta.env.VITE_API_URL;
 const authHeaders = () => ({ Authorization: `Bearer ${getToken()}`, "Content-Type": "application/json" });
@@ -702,6 +704,9 @@ function StopsTab({ onStopsChange, showToast }) {
   };
 
   const areas    = [...new Set(stops.map((s) => s.area).filter(Boolean))].sort();
+  const nearby   = stops
+    .filter((s) => s.id !== editing?.id && s.latitude && s.longitude)
+    .map((s) => ({ lat: Number(s.latitude), lng: Number(s.longitude), name: s.name }));
   const filtered = stops.filter((s) =>
     s.name.toLowerCase().includes(search.toLowerCase()) ||
     (s.area ?? "").toLowerCase().includes(search.toLowerCase())
@@ -792,6 +797,16 @@ function StopsTab({ onStopsChange, showToast }) {
               <Field label="Latitude"  {...f("latitude")}  placeholder="12.9352" type="number" />
               <Field label="Longitude" {...f("longitude")} placeholder="77.6245" type="number" />
             </FormRow>
+            <Suspense fallback={<Pulse h={300} w="100%" />}>
+              <MapPicker
+                key={editing?.id || "new"}
+                value={form.latitude && form.longitude ? { lat: Number(form.latitude), lng: Number(form.longitude) } : null}
+                onPick={({ lat, lng }) => setForm((p) => ({ ...p, latitude: lat, longitude: lng }))}
+                center={nearby[0]}
+                others={nearby}
+                height={260}
+              />
+            </Suspense>
             <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", paddingTop: 4, flexWrap: "wrap" }}>
               <button onClick={() => setShowModal(false)} style={{ padding: "9px 18px", borderRadius: 10, border: `1.5px solid ${C.borderLight}`, background: C.white, color: C.text, fontSize: 13, fontWeight: 600, cursor: "pointer" }}>Cancel</button>
               <SaveBtn loading={saving} onClick={save} label={editing ? "Update Stop" : "Create Stop"} />

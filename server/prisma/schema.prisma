@@ -699,6 +699,7 @@ model Student {
   liveClassAttendance           LiveClassAttendance[]
   transportAssignments          StudentTransport[]
   tripMarks                     TripStudent[]
+  busAbsences                   BusAbsence[]
   devices                       Device[]
   assignmentSubmissions         AssignmentSubmission[]
   StudentTutorialRecommendation StudentTutorialRecommendation[]
@@ -4492,6 +4493,7 @@ model DriverTrip {
   locations DriverLocation[]
   students  TripStudent[]
   alerts    DriverAlert[]
+  delays    TripDelay[]
 
   @@index([vehicleId, startedAt])
   @@index([schoolId, startedAt])
@@ -4548,6 +4550,34 @@ model TripStudent {
   @@unique([tripId, studentId])
   @@index([studentId, markedAt])
   @@map("trip_students")
+}
+
+/// A parent said: my child does not take the bus on this day. Deleted when taken back.
+model BusAbsence {
+  id        String   @id @default(uuid())
+  studentId String
+  student   Student  @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  schoolId  String
+  parentId  String // who said it
+  date      String // YYYY-MM-DD, Indian time
+  session   String // PICKUP | DROP
+  createdAt DateTime @default(now())
+
+  @@unique([studentId, date, session])
+  @@map("bus_absences")
+}
+
+/// "Bus is late" from the driver app
+model TripDelay {
+  id        String     @id // made on the phone, so sending twice is safe
+  tripId    String
+  trip      DriverTrip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  reason    String // TRAFFIC | BREAKDOWN | ROAD | WEATHER | OTHER
+  minutes   Int?
+  createdAt DateTime   @default(now())
+
+  @@index([tripId, createdAt])
+  @@map("trip_delays")
 }
 
 /// SOS from the driver app. Open until resolvedAt is set.

@@ -6,6 +6,7 @@ import { isNative, openSettings, syncNow, useTracker } from "../lib/tracker";
 import { flushMarks } from "../lib/safety";
 import { t } from "../lib/strings";
 import { Button, Card, Note, Row, Sheet } from "../components/ui";
+import { LanguageChoice, VoiceSwitch } from "../components/Settings";
 
 export default function Profile({ data, onBack, onLoggedOut }) {
   const { pending } = useTracker();
@@ -52,6 +53,11 @@ export default function Profile({ data, onBack, onLoggedOut }) {
             <Row label={t("phoneModel")}>{driver.deviceName || "—"}</Row>
             {version && <Row label={t("appVersion")}>{version}</Row>}
           </dl>
+        </Card>
+        <Card>
+          <h2 className="m-0 mb-2 text-base font-bold">{t("language")}</h2>
+          <LanguageChoice />
+          <div className="mt-3 border-t border-line pt-3"><VoiceSwitch /></div>
         </Card>
         {isNative && (
           <>

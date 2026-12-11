@@ -230,4 +230,4 @@ export default function Avatar3D({ gender, studentId, fallback }) {
   );
 }
 
-[...BOY_MODELS, ...GIRL_MODELS].forEach((url) => useGLTF.preload(url));
+// No preloading of all models here: that is 63 MB on every start of the app

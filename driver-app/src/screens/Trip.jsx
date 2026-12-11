@@ -1,14 +1,17 @@
 import { Component, Suspense, lazy, useEffect, useState } from "react";
 import { Device } from "@capacitor/device";
 import { KeepAwake } from "@capacitor-community/keep-awake";
-import { Info, Users } from "lucide-react";
+import { Clock, Info, Users } from "lucide-react";
 import { endTrip, isNative, resumeService, useTracker } from "../lib/tracker";
-import { distance } from "../lib/progress";
+import { distance, stopView } from "../lib/progress";
 import { useTripRoute } from "../lib/useTripRoute";
-import { flushMarks, statusOf, useSafety } from "../lib/safety";
+import { useGuide } from "../lib/useGuide";
+import { flushMarks, useSafety } from "../lib/safety";
 import { ago, t } from "../lib/strings";
 import { Button, Note, Row, Sheet } from "../components/ui";
-import Students from "../components/Students";
+import { VoiceSwitch } from "../components/Settings";
+import Students, { isOpen } from "../components/Students";
+import Late from "../components/Late";
 import Sos from "../components/Sos";
 
 const TripMap = lazy(() => import("../components/TripMap")); // large, so only when needed
@@ -17,7 +20,7 @@ const clock = (iso) =>
   new Date(iso).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: true });
 const duration = (iso) => {
   const min = Math.max(0, Math.floor((Date.now() - new Date(iso)) / 60000));
-  return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`;
+  return min < 60 ? t("min", { n: min }) : t("hourMin", { h: Math.floor(min / 60), n: min % 60 });
 };
 const away = (m) =>
   m < 1000 ? t("metresAway", { n: Math.round(m / 10) * 10 }) : t("kmAway", { n: (m / 1000).toFixed(1) });
@@ -32,12 +35,14 @@ class MapGuard extends Component {
 }
 const NoMap = () => <div className="p-5"><Note tone="info">{t("mapFailed")}</Note></div>;
 
+const NONE = [];
 export default function Trip({ loc }) {
   const { trip, fix, lastSentAt, pending, online, notice } = useTracker();
   const { route, failed, progress } = useTripRoute(trip, fix, online);
+  const remind = useGuide(trip, route?.stops || NONE, progress);
   const safety = useSafety();
   const [battery, setBattery] = useState(null);
-  const [sheet, setSheet] = useState(null); // null | "details" | "students" | "sos" | "end"
+  const [sheet, setSheet] = useState(null); // null | "details" | "students" | "late" | "sos" | "end"
   const [ending, setEnding] = useState(false);
   const [noMap, setNoMap] = useState(false);
   const [, tick] = useState(0);
@@ -91,15 +96,16 @@ export default function Trip({ loc }) {
   else if (!online) warning = t("offlineNote");
   else if (searching && quiet > 45) warning = t("gpsNote");
   else if (!searching && unsentFor > 60) warning = t("stuckNote");
+  if (remind && !warning) warning = t("finishNote");
 
   const stops = route?.stops || [];
-  const here = progress.at >= 0 ? stops[progress.at] : null;
-  const index = here ? progress.at : progress.next;
-  const stop = stops[index];
+  const { stop, atStop, toSchool, number, total } = stopView(stops, progress);
+  const here = atStop ? stop : null;
   let small = t(trip.session);
   let big;
   if (stop) {
-    small = `${here ? t("atStop") : t("nextStop")} · ${t("stopOf", { n: index + 1, total: stops.length })}`;
+    if (toSchool) small = t(here ? "atSchool" : `toSchool_${trip.session}`);
+    else if (number) small = `${here ? t("atStop") : t("nextStop")} · ${t("stopOf", { n: number, total })}`;
     big = stop.name;
   } else if (stops.length) big = t("allStopsDone");
   else if (route) big = t("noStops");
@@ -108,7 +114,7 @@ export default function Trip({ loc }) {
   const speed = !searching && fix.speed > 0.8 ? Math.round(fix.speed * 3.6) : 0;
 
   const students = route?.students || [];
-  const open = students.filter((s) => !statusOf(safety, s));
+  const open = students.filter((s) => isOpen(safety, s));
   const openHere = here ? open.filter((s) => s.stopId === here.stopId).length : 0;
   const { sos } = safety;
   const sosBar = sos && (sos.resolvedAt ? "sosBarResolved" : sos.seenAt ? "sosBarSeen" : sos.sent ? "sosBarSent" : "sosBarSending");
@@ -131,6 +137,11 @@ export default function Trip({ loc }) {
               <TripMap fix={fix} stale={searching} route={route} progress={progress} online={online} onFail={() => setNoMap(true)} />
             </Suspense>
           </MapGuard>
+        )}
+        {route && (
+          <button type="button" onClick={() => setSheet("late")} className="absolute bottom-14 left-26 flex min-h-14 items-center gap-2 rounded-full bg-white px-4 text-base font-bold text-ink shadow-[0_2px_10px_rgba(20,33,61,.3)] active:bg-paper">
+            <Clock size={22} aria-hidden /> {t("late")}
+          </button>
         )}
         {warning && <div className="absolute inset-x-3 top-3 shadow-lg"><Note>{warning}</Note></div>}
         <div className="absolute bottom-12 left-4 grid size-18 content-center justify-items-center rounded-full bg-white shadow-[0_2px_10px_rgba(20,33,61,.3)]">
@@ -168,7 +179,7 @@ export default function Trip({ loc }) {
       {sheet === "details" && (
         <Sheet title={trip.bus}>
           <p className="mt-1 mb-2 text-base text-mute">{[route?.name, t(trip.session)].filter(Boolean).join(" · ")}</p>
-          <dl className="m-0 max-h-[55dvh] overflow-y-auto">
+          <dl className="m-0 max-h-[42dvh] overflow-y-auto">
             <Row label={t("gps")} tone={searching ? "bad" : good ? "ok" : "warn"}>
               {searching ? t("gpsSearching") : good ? t("gpsGood") : t("gpsWeak")}
             </Row>
@@ -183,11 +194,13 @@ export default function Trip({ loc }) {
             </Row>
             <Row label={t("started")}>{clock(trip.startedAt)}</Row>
           </dl>
+          <div className="mt-2 border-t border-line pt-2"><VoiceSwitch /></div>
           <p className="mt-3 mb-4 text-base text-mute">{t("lockNote")}</p>
           <Button tone="plain" onClick={() => setSheet(null)}>{t("close")}</Button>
         </Sheet>
       )}
-      {sheet === "students" && <Students trip={trip} route={route} stopId={stop?.stopId} atStop={!!here} online={online} onClose={() => setSheet(null)} />}
+      {sheet === "students" && <Students trip={trip} route={route} stopId={stop?.stopId} atStop={atStop} online={online} onClose={() => setSheet(null)} />}
+      {sheet === "late" && <Late tripId={trip.id} onClose={() => setSheet(null)} />}
       {sheet === "sos" && <Sos tripId={trip.id} schoolPhone={route?.schoolPhone} onClose={() => setSheet(null)} />}
       {sheet === "end" && (
         <Sheet title={t("endQuestion")}>

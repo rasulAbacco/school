@@ -2,33 +2,36 @@
 import React from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
 import PageLayout from "./components/PageLayout";
+import { lazyPage } from "../shared/lazyPage";
 
-import Dashboard from "./dashboard/Dashboard";
-import Profile from "./components/Profile";
-import StudentsList from "./pages/students/StudentsList";
-import Schools from "./pages/schools/Schools";
-import SchoolAdmins from "./pages/schoolAdmins/SchoolAdmins";
-import UsersManagement from "./pages/UsersManagement/UsersManagement";
-import RolesPermissions from "./pages/roles/RolesPermissions";
-import Plans from "./pages/Subscription/Plans";
-import Analytics from "./pages/Analytics/Analytics";
-import Mettings from "./pages/mettings/MeetingsList";
-import Fees from "./pages/Fees/Fees";
-import AddFee from "./pages/Fees/AddFee";
-import Finance from "./pages/Finance/Finance";
-import AddFinance from "./pages/Finance/AddFinancers";
-import ChatPage from "./pages/chat/ChatPage.jsx";
-import SchoolRecovery from "./pages/Recovery/SchoolRecovery";
-import FinanceReports from "./pages/FinanceReports/FinanceReports.jsx";
-import ResultReports from "./pages/ResultReports/ResultReports";
-import BiometricManagement from "./pages/Biometric/BiometricManagement";
-import PayrollManagement from "./pages/PayrollManagement/PayrollManagement.jsx";
-import VehicleManagement from "./pages/VehicleTracking/VehicleManagement";
-import BusHeadManagement from "./pages/BusHead/BusHeadManagement";
-import VoiceAnnouncements from "./pages/VoiceAnnouncements/VoiceAnnouncements.jsx";
-import IdCardManagement from "./pages/IdCards/IdCardManagement";
- import GalleryViewer from "../shared/components/GalleryViewer";
-  import GalleryVideos from "../shared/components/GalleryVideos";
+// Each page is loaded when it is opened, so the app starts quickly
+const Dashboard = lazyPage(() => import("./dashboard/Dashboard"));
+const Profile = lazyPage(() => import("./components/Profile"));
+const StudentsList = lazyPage(() => import("./pages/students/StudentsList"));
+const Schools = lazyPage(() => import("./pages/schools/Schools"));
+const SchoolAdmins = lazyPage(() => import("./pages/schoolAdmins/SchoolAdmins"));
+const UsersManagement = lazyPage(() => import("./pages/UsersManagement/UsersManagement"));
+const RolesPermissions = lazyPage(() => import("./pages/roles/RolesPermissions"));
+const Plans = lazyPage(() => import("./pages/Subscription/Plans"));
+const Analytics = lazyPage(() => import("./pages/Analytics/Analytics"));
+const Mettings = lazyPage(() => import("./pages/mettings/MeetingsList"));
+const Fees = lazyPage(() => import("./pages/Fees/Fees"));
+const AddFee = lazyPage(() => import("./pages/Fees/AddFee"));
+const Finance = lazyPage(() => import("./pages/Finance/Finance"));
+const AddFinance = lazyPage(() => import("./pages/Finance/AddFinancers"));
+const ChatPage = lazyPage(() => import("./pages/chat/ChatPage.jsx"));
+const SchoolRecovery = lazyPage(() => import("./pages/Recovery/SchoolRecovery"));
+const FinanceReports = lazyPage(() => import("./pages/FinanceReports/FinanceReports.jsx"));
+const ResultReports = lazyPage(() => import("./pages/ResultReports/ResultReports"));
+const BiometricManagement = lazyPage(() => import("./pages/Biometric/BiometricManagement"));
+const PayrollManagement = lazyPage(() => import("./pages/PayrollManagement/PayrollManagement.jsx"));
+const VehicleManagement = lazyPage(() => import("./pages/VehicleTracking/VehicleManagement"));
+const BusHeadManagement = lazyPage(() => import("./pages/BusHead/BusHeadManagement"));
+const VoiceAnnouncements = lazyPage(() => import("./pages/VoiceAnnouncements/VoiceAnnouncements.jsx"));
+const IdCardManagement = lazyPage(() => import("./pages/IdCards/IdCardManagement"));
+const GalleryViewer = lazyPage(() => import("../shared/components/GalleryViewer"));
+const GalleryVideos = lazyPage(() => import("../shared/components/GalleryVideos"));
+
 
 
 function SuperAdminRoutes() {

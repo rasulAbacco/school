@@ -4,7 +4,8 @@ import { api, loadToken, setToken, whenLoggedOut } from "./lib/api";
 import { load, save } from "./lib/store";
 import { clearNotice, getTracker, initTracker, isNative, locationState, reconcile, stopForLogout, syncNow, useTracker } from "./lib/tracker";
 import { clearSafety, initSafety } from "./lib/safety";
-import { t } from "./lib/strings";
+import { initLang, t, useLang } from "./lib/strings";
+import { initVoice } from "./lib/voice";
 import { Button, Note } from "./components/ui";
 import Login from "./screens/Login";
 import Permissions from "./screens/Permissions";
@@ -13,6 +14,7 @@ import Trip from "./screens/Trip";
 import Profile from "./screens/Profile";
 
 export default function App() {
+  useLang(); // draw everything again in the new language
   const { trip, online } = useTracker();
   const [ready, setReady] = useState(false);
   const [loggedIn, setLoggedIn] = useState(false);
@@ -60,6 +62,8 @@ export default function App() {
     let off = [];
     whenLoggedOut(() => leave(t("sessionEnded")));
     (async () => {
+      initLang(await load("lang"), (code) => save("lang", code));
+      await initVoice();
       const token = await loadToken();
       setData(await load("myBus"));
       await initSafety();

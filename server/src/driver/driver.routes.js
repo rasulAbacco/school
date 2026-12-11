@@ -14,6 +14,7 @@ router.post("/trip/end", c.tripEnd);
 router.get("/trip/active", c.tripActive);
 router.get("/trip/route", c.tripRoute);
 router.post("/trip/students", c.tripStudents);
+router.post("/trip/delay", c.tripDelay);
 router.post("/sos", c.sos);
 router.get("/sos/:id", c.sosStatus);
 router.post("/sos/:id/cancel", c.sosCancel);

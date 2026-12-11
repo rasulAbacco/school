@@ -48,6 +48,7 @@ import {
   DEFAULT_ALERT_LANG,
 } from "./busAlertI18n.js";
 import { pushToParent } from "./push.service.js";
+import { absentStudents } from "./busAbsence.service.js";
 
 export const ENABLED = process.env.BUS_NOTIFY_ENABLED !== "0";
 // 15 s normally; set BUS_NOTIFY_INTERVAL_SEC=3 while testing with the simulator
@@ -88,6 +89,7 @@ export async function sendBusNotification(n) {
       message: t.message,
       messageEn: t.messageEn,
       lang: t.lang,
+      speech: t.speech,
     };
   }
   let row;
@@ -122,15 +124,14 @@ export async function sendBusNotification(n) {
     studentId: row.studentId,
     vehicleId: row.vehicleId,
     lang: n.lang || "en",
+    messageEn: n.messageEn || n.message,
+    speech: n.speech || [{ lang: "en", text: n.message }], // read aloud in this order
     createdAt: row.createdAt.toISOString(),
   };
   emitter.emit(`parent:${n.parentId}`, payload);
 
   // phone push (app closed / background). Never blocks the notifier.
-  pushToParent(n.parentId, {
-    ...payload,
-    messageEn: n.messageEn || n.message,
-  }).catch((e) => console.warn("[busNotify] push failed:", e.message));
+  pushToParent(n.parentId, payload).catch((e) => console.warn("[busNotify] push failed:", e.message));
 
   if (WEBHOOK_URL && n.parentPhone && n.type !== "TEST") {
     fetch(WEBHOOK_URL, {
@@ -240,13 +241,17 @@ async function checkVehicle(vehicle) {
   if (!eta?.live || eta.tripState !== "IN_PROGRESS") return;
 
   const stops = eta.stops || [];
+  // Standing at the school is not a start yet
   const passedAny = stops.some(
-    (s) => s.state === "PASSED" || s.state === "AT_STOP",
+    (s) => s.state === "PASSED" || (s.state === "AT_STOP" && !s.isSchool),
   );
   const moving = (eta.currentSpeedKmh || 0) >= START_SPEED_KMH;
   if (!passedAny && !moving) return; // parked at the start — not started yet
 
-  const riders = await ridersForRoute(route.id, eta.session);
+  const all = await ridersForRoute(route.id, eta.session);
+  // No "your bus is coming" for a child that stays at home today
+  const away = await absentStudents(all.map((r) => r.studentId), eta.session);
+  const riders = all.filter((r) => !away.has(r.studentId));
   const langs = await getParentLanguages(riders.map((r) => r.parentId));
   if (!riders.length) return;
 

@@ -6,6 +6,7 @@ import { openTripSafety } from "./safety";
 import { START, advance, furthest } from "./progress";
 
 const RETRY_MS = 20000;
+const REFRESH_MS = 60000; // a parent may say "not coming" during the trip
 
 export function useTripRoute(trip, fix, online) {
   const tripId = trip?.id;
@@ -13,6 +14,7 @@ export function useTripRoute(trip, fix, online) {
   const [failed, setFailed] = useState(false);
   const [progress, setProgress] = useState(START);
   const complete = useRef(false);
+  const fetched = useRef(0);
 
   const fetchRoute = useCallback(async () => {
     try {
@@ -21,7 +23,14 @@ export function useTripRoute(trip, fix, online) {
       const { progress: seen, alert, ...rest } = data;
       openTripSafety(tripId, alert);
       complete.current = !!rest.line || rest.stops.length < 2;
-      setRoute((old) => ({ ...rest, line: rest.line || old?.line || null }));
+      fetched.current = Date.now();
+      setRoute((old) => {
+        const now = { ...rest, line: rest.line || old?.line || null };
+        // Unchanged parts stay the same objects, so the map does not draw them again
+        for (const k of ["stops", "line", "students"])
+          if (old && JSON.stringify(old[k]) === JSON.stringify(now[k])) now[k] = old[k];
+        return now;
+      });
       setProgress((p) => furthest(p, seen));
       setFailed(false);
       save("tripRoute", rest);
@@ -50,7 +59,10 @@ export function useTripRoute(trip, fix, online) {
   useEffect(() => {
     if (!tripId || !online) return;
     fetchRoute();
-    const id = setInterval(() => complete.current || fetchRoute(), RETRY_MS);
+    const id = setInterval(
+      () => (complete.current && Date.now() - fetched.current < REFRESH_MS - 1000) || fetchRoute(),
+      RETRY_MS,
+    );
     return () => clearInterval(id);
   }, [tripId, online, fetchRoute]);
 

@@ -652,24 +652,33 @@ export default function LiveTrackingTab({
     if (
       !focusForGeometry ||
       !api.routeGeometry ||
-      geometryById[focusForGeometry] !== undefined
+      geometryById[focusForGeometry]?.line
     )
       return;
     let cancelled = false;
-    fetchJson(api.routeGeometry(focusForGeometry), { timeoutMs: 15000 })
-      .then((d) => {
-        if (!cancelled)
-          setGeometryById((m) => ({
-            ...m,
-            [focusForGeometry]: d.data?.routeGeometry || null,
-          }));
-      })
-      .catch(() => {
-        if (!cancelled)
-          setGeometryById((m) => ({ ...m, [focusForGeometry]: null }));
-      });
+    let timer = null;
+    let tries = 0;
+    // The road service is sometimes slow: ask again instead of keeping a dashed line
+    const ask = async () => {
+      const d = await fetchJson(api.routeGeometry(focusForGeometry), {
+        timeoutMs: 15000,
+      }).catch(() => null);
+      if (cancelled) return;
+      if (d?.data?.routeGeometry)
+        setGeometryById((m) => ({
+          ...m,
+          [focusForGeometry]: {
+            line: d.data.routeGeometry,
+            trailPath: d.data.trailPath || null,
+          },
+        }));
+      else if (++tries < 5 && (!d || d.data?.stops?.length > 1))
+        timer = setTimeout(ask, 12000);
+    };
+    ask();
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
   }, [focusForGeometry]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -689,7 +698,8 @@ export default function LiveTrackingTab({
 
   const focusId = selected || (vehicles.length === 1 ? vehicles[0].id : null);
   const focusEta = focusId ? etaByVehicle[focusId] : null;
-  const routeGeometry = focusId ? geometryById[focusId] || null : null;
+  const road = focusId ? geometryById[focusId] : null;
+  const routeGeometry = road?.line || null;
 
   const mapStops = useMemo(
     () => buildMapStops(focusEta?.stops, { session: focusEta?.session }),
@@ -710,6 +720,8 @@ export default function LiveTrackingTab({
         const extra = {
           nextStopText,
           schoolName: showSchoolName ? v.schoolName : null,
+          onRoute: v.id === focusId,
+          trailPath: (v.id === focusId && road?.trailPath) || null,
         };
         return v.point
           ? {
@@ -719,7 +731,7 @@ export default function LiveTrackingTab({
             }
           : { ...v, ...extra };
       }),
-    [byId, order, staleKey, etaByVehicle, showSchoolName], // eslint-disable-line react-hooks/exhaustive-deps
+    [byId, order, staleKey, etaByVehicle, showSchoolName, focusId, road], // eslint-disable-line react-hooks/exhaustive-deps
   );
 
   const isMoving = (v) =>

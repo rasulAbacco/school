@@ -69,7 +69,7 @@ export default function TripHistoryMap({ history, playIdx = null, myStopId = nul
     return chaikin(raw, 2);
   }, [history, raw]);
 
-  const stops = (history?.stops || []).filter((s) => s.hasLocation);
+  const stops = (history?.stops || []).filter((s) => s.hasLocation && !s.isDepot);
 
   const plannedLine = useMemo(() => {
     if (history?.routeGeometry?.length > 1) return history.routeGeometry;
@@ -105,8 +105,8 @@ export default function TripHistoryMap({ history, playIdx = null, myStopId = nul
 
         {drivenLine.length > 1 && (
           <>
-            <Polyline positions={drivenLine} pathOptions={{ color: "#fff", weight: 9, opacity: 0.9, lineCap: "round", lineJoin: "round", interactive: false }} />
-            <Polyline positions={drivenLine} pathOptions={{ color: "#4F46E5", weight: 5, opacity: 0.85, lineCap: "round", lineJoin: "round", interactive: false }} />
+            <Polyline positions={drivenLine} pathOptions={{ color: "#1B4FB8", weight: 9, opacity: 1, lineCap: "round", lineJoin: "round", interactive: false }} />
+            <Polyline positions={drivenLine} pathOptions={{ color: "#4285F4", weight: 6, opacity: 1, lineCap: "round", lineJoin: "round", interactive: false }} />
           </>
         )}
 

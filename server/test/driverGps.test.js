@@ -32,6 +32,7 @@ Object.assign(process.env, {
   ROUTING_DISABLED: "1", // no calls to the public road service
   LIVE_TRACKING_POLL_MS: "500",
   GPS_API_TOKEN: "",
+  DEFAULT_SCHOOL_LOCATION: "14.69,77.62",
   CLIENT_ORIGIN: "http://localhost:5173",
 });
 const quiet = console.log;
@@ -41,6 +42,7 @@ const { default: app } = await import("../src/app.js");
 const { default: trackingRoutes } = await import("../src/gpsTracking/tracking.routes.js");
 app.use("/api/tracking", trackingRoutes); // server.js mounts this one
 const { saveSchoolBackup } = await import("../src/utils/schoolBackup.service.js");
+const { drivenRound } = await import("../src/vehicle/routeEta.service.js");
 const { assessPoints } = await import("../src/driver/driver.location.js");
 
 let base, server, f;
@@ -296,8 +298,13 @@ test("trip map: stops in order and progress, only for the driver's own trip", as
   assert.equal((await get(f.admin)).status, 401);
   const before = await get(f.driver);
   assert.equal(before.data.tripId, f.trip);
-  const [first] = before.data.stops; // the school may follow, if its address was found
+  // every trip is a round from the school
+  assert.deepEqual(before.data.stops.map((s) => [s.isSchool, s.isDepot]), [[true, true], [false, false], [true, false]]);
+  const first = before.data.stops[1];
   assert.deepEqual([first.name, first.lat, first.lng], ["Stop 1", 14.68, 77.6]);
+  const { route } = (await call("GET", "/api/driver/my-bus", { token: f.driver })).data;
+  assert.deepEqual(route.rounds.DROP.map((s) => s.isSchool), [true, false, true]);
+  assert.equal(route.stops.includes("Stop 1"), true, "older app versions still get their list");
   assert.deepEqual(before.data.progress, { next: 0, at: -1 });
 });
 
@@ -419,7 +426,7 @@ test("a driver cannot upload to another driver's trip", async () => {
 test("students: the driver marks, the parent is told once, only own riders", async () => {
   const route = await call("GET", "/api/driver/trip/route", { token: f.driver });
   assert.deepEqual(route.data.students, [
-    { id: f.student.id, name: "C", stopId: f.stop.id, stopName: "Stop 1", status: null },
+    { id: f.student.id, name: "C", stopId: f.stop.id, stopName: "Stop 1", status: null, notComing: false },
   ], "names and stops only");
   const mark = (marks, token = f.driver, tripId = f.trip) =>
     call("POST", "/api/driver/trip/students", { token, body: { tripId, marks } });
@@ -457,6 +464,95 @@ test("students: the driver marks, the parent is told once, only own riders", asy
   for (const token of [f.parent, f.teacher])
     assert.equal((await call("GET", "/api/fleet/boarding", { token })).status, 403);
   assert.equal((await call("GET", "/api/fleet/boarding?date=x", { token: f.admin })).status, 400);
+});
+
+test("not coming: the parent says it, the driver and the school see it", async () => {
+  const url = (id = f.student.id) => `/api/parent/vehicle-tracking/not-coming?studentId=${id}`;
+  const { session } = await prisma.driverTrip.findUnique({ where: { id: f.trip } });
+  const days = (await call("GET", url(), { token: f.parent })).data;
+  assert.equal(days.length, 2);
+  assert.ok(days.every((d) => !d.PICKUP && !d.DROP));
+  const put = (body, token = f.parent, id = undefined) => call("PUT", url(id), { token, body });
+  const today = { date: days[0].date, session, notComing: true };
+  const stranger = await prisma.student.findFirst({ where: { schoolId: f.one.a.id, id: { not: f.student.id } } });
+  assert.ok((await put(today, f.parent, stranger.id)).status >= 400, "only the parent's own child");
+  assert.equal((await put(today, f.driver)).status >= 400, true);
+  assert.equal((await put({ ...today, date: "2020-01-01" })).status, 400);
+  assert.equal((await put({ ...today, session: "X" })).status, 400);
+  assert.equal((await put({ ...today, notComing: "yes" })).status, 400);
+  assert.equal((await put(today)).data[0][session], true);
+  assert.equal((await put(today)).status, 200, "twice is fine");
+  const seen = async () => (await call("GET", "/api/driver/trip/route", { token: f.driver })).data.students[0].notComing;
+  assert.equal(await seen(), true);
+  assert.equal((await call("GET", "/api/driver/my-bus", { token: f.driver })).data.route.notComing[session], 1);
+  const board = (await call("GET", `/api/fleet/boarding?schoolId=${f.one.a.id}`, { token: f.admin })).data;
+  assert.equal(board.find((t) => t.id === f.trip).students[0].notComing, true);
+  // … and no "bus is late" message for this parent
+  const late = () => prisma.busNotification.count({ where: { type: "BUS_LATE" , studentId: f.student.id } });
+  const report = (body, token = f.driver) => call("POST", "/api/driver/trip/delay", { token, body: { tripId: f.trip, ...body } });
+  assert.equal((await report({ id: crypto.randomUUID(), reason: "OTHER" })).status, 200);
+  await sleep(400);
+  assert.equal(await late(), 0);
+  assert.equal((await put({ ...today, notComing: false })).data[0][session], false);
+  assert.equal(await seen(), false);
+});
+
+test("bus is late: waiting parents are told once, with the reason, in two languages", async () => {
+  const report = (body, token = f.driver) => call("POST", "/api/driver/trip/delay", { token, body: { tripId: f.trip, ...body } });
+  const id = crypto.randomUUID();
+  assert.equal((await report({ id, reason: "TRAFFIC" }, f.driver2)).status, 404);
+  assert.equal((await report({ id, reason: "X" })).status, 400);
+  assert.equal((await report({ id: "1", reason: "TRAFFIC" })).status, 400);
+  const twice = await Promise.all([report({ id, reason: "TRAFFIC", minutes: 15 }), report({ id, reason: "TRAFFIC", minutes: 15 })]);
+  assert.deepEqual(twice.map((r) => r.status), [200, 200]);
+  const rows = () => prisma.busNotification.findMany({ where: { type: "BUS_LATE", studentId: f.student.id } });
+  await until(async () => (await rows()).length);
+  await sleep(200);
+  const sent = await rows();
+  assert.equal(sent.length, 1);
+  assert.match(sent[0].message, /late/i);
+  assert.match(sent[0].message, /traffic/i);
+  assert.match(sent[0].message, /15/);
+  const board = (await call("GET", `/api/fleet/boarding?schoolId=${f.one.a.id}`, { token: f.admin })).data;
+  assert.equal(board.find((t) => t.id === f.trip).delay.reason, "TRAFFIC");
+  const page = await call("GET", `/api/parent/vehicle-tracking?studentId=${f.student.id}`, { token: f.parent });
+  if (page.status === 200) assert.equal(page.data.delay.minutes, 15);
+});
+
+test("school location: set by the school's own admin, checked", async () => {
+  const path = "/api/vehicles/school-location";
+  const get = (token) => call("GET", `${path}?schoolId=${f.one.a.id}`, { token });
+  const put = (body, token = f.admin) => call("PUT", path, { token, body: { schoolId: f.one.a.id, ...body } });
+  const before = await prisma.school.findUnique({ where: { id: f.one.a.id }, select: { latitude: true, longitude: true } });
+  assert.equal((await get(f.adminB)).status, 403);
+  assert.equal((await put({ latitude: 14.7, longitude: 77.6 }, f.adminB)).status, 403);
+  for (const token of [f.parent, f.teacher, f.driver])
+    assert.ok((await put({ latitude: 14.7, longitude: 77.6 }, token)).status >= 401);
+  for (const bad of [{ latitude: 91, longitude: 77 }, { latitude: 0, longitude: 0 }, { latitude: "x", longitude: 77 }, {}])
+    assert.equal((await put(bad)).status, 400, JSON.stringify(bad));
+  assert.equal((await put({ latitude: 14.7, longitude: 77.61 })).status, 200);
+  assert.deepEqual((await get(f.admin)).data, { latitude: 14.7, longitude: 77.61, isDefault: false });
+  await prisma.school.update({ where: { id: f.one.a.id }, data: before });
+});
+
+test("map lines: every role gets an answer, also when the road service is off", async () => {
+  const bus = await prisma.schoolVehicle.findFirst({ where: { regNo: "AP39AA0001", schoolId: f.one.a.id } });
+  for (const [path, token] of [
+    [`/api/vehicles/${bus.id}/route-geometry`, f.admin],
+    [`/api/vehicles/${bus.id}/route-geometry`, f.superAdmin],
+    [`/api/bus-head/vehicles/${bus.id}/route-geometry`, f.busHead],
+  ]) {
+    const r = await call("GET", path, { token });
+    assert.equal(r.status, 200, path);
+    assert.ok(r.data.stops.length);
+  }
+  const line = (points) => call("GET", `/api/vehicles/road-line?points=${points}`, { token: f.admin });
+  assert.equal((await line("14.1,77.1;14.2,77.2")).status, 200);
+  for (const bad of ["", "14.1,77.1", "x,1;2,3", "95,77;14,77"]) assert.equal((await line(bad)).status, 400, bad);
+  assert.deepEqual(
+    [drivenRound([1, 2, { isSchool: true }], "PICKUP").length, drivenRound([1, { isSchool: true }], "DROP")[0].isSchool, drivenRound([1, 2], "DROP")],
+    [4, true, [2, 1]],
+  );
 });
 
 test("SOS: reaches the right staff, safe to resend, seen, resolved", async () => {

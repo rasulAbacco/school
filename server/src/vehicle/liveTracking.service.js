@@ -424,6 +424,10 @@ export async function getTrail(vehicle, { minutes = 30, limit = 300 } = {}) {
   return getPointsBetween(vehicle, since, new Date(), { limit, newest: true });
 }
 
+/** Only what was driven on this trip; without a driver's trip, everything */
+export const trailOfTrip = (trail, trip) =>
+  trip ? trail.filter((p) => Date.parse(p.ts) >= trip.startedAt.getTime()) : trail;
+
 /** Map vehicleId → running driver trip { id, session, startedAt, driverName }. */
 export async function getActiveTrips(vehicleIds) {
   const rows = vehicleIds.length
@@ -482,7 +486,7 @@ export async function buildLiveRows(vehicles, { withTrail = false } = {}) {
         trackingSource: sources.get(v.id) || "HARDWARE",
         driverTrip: trips.get(v.id) || null,
         location,
-        ...(withTrail ? { trail } : {}),
+        ...(withTrail ? { trail: trailOfTrip(trail, trips.get(v.id)) } : {}),
       };
     }),
   );

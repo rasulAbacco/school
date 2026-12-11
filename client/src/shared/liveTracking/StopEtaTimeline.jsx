@@ -145,8 +145,9 @@ export function buildMapStops(
   { myStopId = null, session = null } = {},
 ) {
   const nums = stopNumbers(etaStops);
+  // The school is start and end of every trip, but needs only one pin
   return (etaStops || [])
-    .filter((s) => s.hasLocation)
+    .filter((s) => s.hasLocation && !s.isDepot)
     .map((s) => {
       const isMine = !!(myStopId && s.stopId === myStopId);
       const live = s.estimateType === "LIVE" && s.etaMin != null;

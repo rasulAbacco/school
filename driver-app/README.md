@@ -19,6 +19,11 @@ Try it on a copy of the database before the live one.
    ```bash
    cd server && psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/driver_app_release_2.sql
    ```
+   Then the tables for "Bus is late" and "Not coming today" (if releases 1 and 2
+   are already live, run only this one):
+   ```bash
+   cd server && psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f prisma/driver_app_release_3.sql
+   ```
 3. Add `https://localhost` to `CLIENT_ORIGIN` in the server's `.env` (the Android
    app's address), unless it is already there.
 4. Deploy the new server code, run `npx prisma generate` and restart.
@@ -36,10 +41,19 @@ Going back: deploy the old server and website again. The new tables can stay.
 | `DRIVER_LIVE_MAX_AGE_SEC` | 60 | Older points are stored as history only |
 | `DRIVER_STALE_SEC` | 60 | After this long without a point, the bus is shown as offline |
 | `DRIVER_TRIP_ABANDONED_MIN` | 60 | Another driver may take over a bus after this long without a point |
+| `DRIVER_AUTO_END_MIN` | 10 | A trip is ended by the server when the bus has stood at the school this long after the last stop |
+| `DRIVER_TRIP_SILENT_MIN` | 180 | A trip is ended by the server after this long without a point |
 
 `DRIVER_ALLOW_MOCK` is for tests only. Never set it on the live server.
 
-## 2. Create a driver (Super Admin or Admin)
+## 2. Set the school location (once per school)
+
+ERP → Vehicle Tracking → **Route Stops** → School location → Set. Search the
+place, paste a Google Maps link, or tap the map. Without it the map cannot show
+the way from and to the school. Stops get their place in the same way: Transport →
+Stops.
+
+## 3. Create a driver (Super Admin or Admin)
 
 1. ERP → Vehicle Tracking → **Drivers** → Add driver: name, mobile number,
    password, bus.
@@ -50,7 +64,7 @@ Going back: deploy the old server and website again. The new tables can stay.
 Bus Heads find both under **GPS & Drivers**. They can switch the source, see the
 drivers and end a forgotten trip, but not create drivers or change passwords.
 
-## 3. Build the APK
+## 4. Build the APK
 
 Needs Node 22+, Android Studio (its Java 21) and the Android SDK.
 
@@ -88,15 +102,17 @@ you cannot update the installed app. Git ignores both files.
 
 For each new version, raise `version` in `package.json` first.
 
-## 4. Install on a driver's phone
+## 5. Install on a driver's phone
 
 1. Send the APK, open it and allow the installation.
 2. Log in, tap **Allow**, choose **Precise** and **While using the app**.
 3. Xiaomi, Vivo, Oppo, Realme, Samsung: Profile → **Open phone settings** →
    Battery → **No restrictions**. Without this, these phones may stop the app
    when the screen is locked.
+4. Profile → choose English, Hindi or Telugu. If the app says the voice is
+   missing, tap **Download voice** (free, from Google).
 
-## 5. Tests
+## 6. Tests
 
 ```bash
 cd driver-app && npm test
@@ -109,8 +125,14 @@ cd server && TEST_DATABASE_URL=postgresql://... npm test
 The server tests write to the database. Use an empty throwaway database, never
 the live one.
 
-## 6. Known limits
+## 7. Known limits
 
+- Every trip is a round: school → stops → school. This needs the school's map
+  position (`School.latitude/longitude`, or `SCHOOL_LOCATIONS` /
+  `DEFAULT_SCHOOL_LOCATION` in the server's `.env`). Without it the trip has only
+  its stops, and stops passed on the empty way out can be counted as pickups.
+- If the bus leaves out the first stop, the next stop (when nearer to the school)
+  counts only when the bus reaches the one after it.
 - SOS reaches staff who have the ERP open in a browser (Super Admin, Admin, Bus
   Head). It sends no SMS or call to the school. The driver can call 112 or the
   school from the same screen; the school's number comes from its ERP profile.
@@ -126,10 +148,16 @@ the live one.
   until the app is opened again.
 - Locations recorded without internet are uploaded while the app is open. If it
   was swiped away, they wait until it is opened again.
-- English only. All texts are in `src/lib/strings.js`, ready for translation.
+- Texts: `src/lib/strings.js` (English), `src/lib/lang/hi.js`, `src/lib/lang/te.js`.
+  Stop names are spoken and shown as they are written in the ERP.
+- The quality of the Hindi and Telugu voice is that of the phone's Google voices.
+- `BusSpeaker.java` and `BusVoicePlugin.java` are the same files as in the school
+  app (`client/android`). Change both.
+- The road lines come from free OpenStreetMap services (OSRM, Valhalla). If they do
+  not answer, the map shows straight lines until they do.
 - No iPhone version yet.
 
-## 7. Launch checklist
+## 8. Launch checklist
 
 - [ ] GitHub repository is private, the database backup is removed from its
       history, and the passwords in it are changed
@@ -144,5 +172,8 @@ the live one.
 - [ ] Switched back to the hardware device and it works
 - [ ] SOS pressed on a real phone: the ERP rings, the driver sees "seen"
 - [ ] A student marked: the parent gets the message
+- [ ] School location set for every school
+- [ ] "Bus is late" pressed on a real phone: the parents get the message
+- [ ] Voice heard on a real phone in the driver's language
 - [ ] Battery use over one full trip is acceptable
 - [ ] Signing key stored safely

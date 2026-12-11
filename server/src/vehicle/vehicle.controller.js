@@ -20,9 +20,12 @@ import {
   normalizeRegNo,
   getLatestPoint,
   getPointsBetween,
+  getTrail,
   subscribeSchool,
   openSseStream,
   buildLiveRows,
+  getActiveTrips,
+  trailOfTrip,
 } from "./liveTracking.service.js";
 import {
   computeVehicleEta,
@@ -30,13 +33,14 @@ import {
   routeSummaryForVehicle,
   findRouteForVehicle,
   getRouteStopsForMap,
+  drivenRound,
   getSchoolLocation,
   validateStopCoords,
   schoolForRoute,
   parseClock,
   invalidateRouteEta,
 } from "./routeEta.service.js";
-import { getRoadGeometry } from "./roadRouting.service.js";
+import { getRoadGeometry, snapTrail } from "./roadRouting.service.js";
 
 // Super Admin → all schools of the university, Admin → only their own school
 const schoolScope = (req) => staffSchoolWhere(req.user);
@@ -435,11 +439,19 @@ export async function routeGeometryForVehicle(vehicle) {
   const stops = (await getRouteStopsForMap(vehicle, route.id)).filter(
     (s) => s.latitude != null && s.longitude != null,
   );
-  const routeGeometry = await Promise.race([
-    getRoadGeometry(stops),
-    new Promise((r) => setTimeout(() => r(null), 7000)),
+  const within = (promise, ms) =>
+    Promise.race([promise, new Promise((r) => setTimeout(() => r(null), ms))]);
+  const trip = (await getActiveTrips([vehicle.id]).catch(() => null))?.get(vehicle.id);
+  const [routeGeometry, trailPath] = await Promise.all([
+    within(getRoadGeometry(drivenRound(stops, trip?.session)), 7000),
+    within(
+      getTrail(vehicle, { minutes: 20, limit: 150 })
+        .then((trail) => snapTrail(vehicle.id, trailOfTrip(trail, trip), trip?.id))
+        .catch(() => null),
+      4000,
+    ),
   ]);
-  return { routeId: route.id, routeGeometry, stops };
+  return { routeId: route.id, routeGeometry, trailPath, stops };
 }
 
 // GET /api/vehicles/:id/route-geometry
@@ -662,5 +674,80 @@ export const saveRouteStopPriority = async (req, res) => {
   } catch (err) {
     console.error("[saveRouteStopPriority]", err);
     return res.status(500).json({ success: false, message: err.message });
+  }
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SCHOOL LOCATION — where every trip starts and ends (Super Admin, Admin)
+// ─────────────────────────────────────────────────────────────────────────────
+// GET /api/vehicles/road-line?points=lat,lng;lat,lng → [[lat, lng], …] | null
+// Preview of a route that is not saved yet
+export const getRoadLine = async (req, res) => {
+  const points = String(req.query.points || "")
+    .split(";")
+    .map((p) => p.split(",").map(Number));
+  const ok = (n, max) => Number.isFinite(n) && Math.abs(n) <= max;
+  if (
+    points.length < 2 ||
+    points.length > 100 ||
+    !points.every((p) => p.length === 2 && ok(p[0], 90) && ok(p[1], 180))
+  )
+    return res.status(400).json({ success: false, message: "Invalid points" });
+  const data = await Promise.race([
+    getRoadGeometry(
+      points.map(([latitude, longitude]) => ({ latitude, longitude })),
+    ).catch(() => null),
+    new Promise((r) => setTimeout(() => r(null), 10000)),
+  ]);
+  return res.json({ success: true, data });
+};
+
+// GET /api/vehicles/school-location?schoolId= → { latitude, longitude, isDefault } | null
+export const readSchoolLocation = async (req, res) => {
+  try {
+    const { schoolId } = req.query;
+    if (!(await schoolBelongsToUser(req, schoolId)))
+      return res.status(403).json({
+        success: false,
+        message: "You do not have access to this school",
+      });
+    const at = await getSchoolLocation(schoolId);
+    return res.json({
+      success: true,
+      data: at.hasLocation
+        ? { latitude: at.lat, longitude: at.lng, isDefault: !!at.isDefault }
+        : null,
+    });
+  } catch (err) {
+    console.error("[readSchoolLocation]", err);
+    return res.status(500).json({ success: false, message: "Server error" });
+  }
+};
+
+// PUT /api/vehicles/school-location { schoolId, latitude, longitude }
+export const saveSchoolLocation = async (req, res) => {
+  try {
+    const { schoolId, latitude, longitude } = req.body || {};
+    if (!(await schoolBelongsToUser(req, schoolId)))
+      return res.status(403).json({
+        success: false,
+        message: "You do not have access to this school",
+      });
+    const ok = (v, max) =>
+      typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= max;
+    if (!ok(latitude, 90) || !ok(longitude, 180) || (!latitude && !longitude))
+      return res
+        .status(400)
+        .json({ success: false, message: "Choose a place on the map" });
+    await prisma.school.update({
+      where: { id: schoolId },
+      data: { latitude, longitude },
+      select: { id: true },
+    });
+    invalidateRouteEta(schoolId);
+    return res.json({ success: true, data: { latitude, longitude } });
+  } catch (err) {
+    console.error("[saveSchoolLocation]", err);
+    return res.status(500).json({ success: false, message: "Server error" });
   }
 };
