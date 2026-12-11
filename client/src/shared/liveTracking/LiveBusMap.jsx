@@ -22,6 +22,8 @@
 //                 state: PASSED|SKIPPED|AT_STOP|NEXT|UPCOMING|MISSED
 //   routeGeometry [[lat,lng],...] road path for the route line (else smooth curve)
 //   myStop      { name, latitude, longitude, label? }            (green pin)
+//               vehicles may carry trailPath { path, until } (trail along the roads, from the
+//               server) and onRoute (this bus drives the shown route)
 //   legend      true → show a small legend
 //   showMyStopPin false → myStop only used for fitting (stop drawn as a numbered marker)
 //   myStop      { name, latitude, longitude }                    (highlighted pin)
@@ -52,6 +54,7 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { distanceMeters, bearingDeg, tsOf } from "./liveTracking";
 import { curveThrough, cleanPath } from "./geoSmooth";
+import { followRoad } from "./roadPath";
 
 const DEFAULT_CENTER = [12.9716, 77.5946];
 const MAX_GAP_MS = 150 * 1000; // longer gap → snap
@@ -63,6 +66,22 @@ const HOLD_M = 12; // parked bus: ignore GPS drift smaller than this
 const TURN_MS = 350; // how quickly the arrow turns to a new direction
 const TRAIL_MAX = 400;
 const TRAIL_REDRAW_MS = 250;
+
+// Same blue as Google Maps; what the bus has driven is the dark line inside it
+const ROUTE = { color: "#4285F4", edge: "#1B4FB8", driven: "#0B2A6B" };
+
+/** Recent path of the bus, on the roads. trailPath = { path, until } from the server */
+function buildTrail(points, trailPath, line) {
+  const rest = trailPath?.path?.length
+    ? points.filter((p) => p.ts > trailPath.until)
+    : points;
+  const head = trailPath?.path?.length ? trailPath.path : [];
+  const last = head[head.length - 1];
+  return [
+    ...head,
+    ...followRoad(last && { lat: last[0], lng: last[1] }, rest, line).map((p) => [p.lat, p.lng]),
+  ];
+}
 
 const prefersReducedMotion = () =>
   typeof window !== "undefined" &&
@@ -100,6 +119,7 @@ const stopIcon = L.divIcon({
 // ── Animated marker (imperative Leaflet for 60fps without React re-renders) ──
 function AnimatedVehicleMarker({
   vehicle,
+  roadLine,
   color,
   showLabel,
   onFrame,
@@ -114,6 +134,10 @@ function AnimatedVehicleMarker({
   const rafRef = useRef(null);
   const seqRef = useRef(null);
   const pendingRef = useRef([]); // points received but not driven through yet
+  const baseRef = useRef([]); // trail behind the points being driven through
+  const seenRef = useRef([]); // points as received, up to the current movement
+  const lineRef = useRef(roadLine);
+  lineRef.current = roadLine;
 
   const setHeading = (deg, moving) => {
     const el = markerRef.current?.getElement();
@@ -169,6 +193,19 @@ function AnimatedVehicleMarker({
     setStale(vehicle.point?.isStale);
   }, [vehicle.point?.isStale]);
 
+  // The road line (or the server's trail along the roads) arrived: draw the trail anew
+  useEffect(() => {
+    const trail = trailRef.current;
+    if (!trail) return;
+    trail.setStyle(
+      roadLine ? { color: ROUTE.driven, weight: 3, opacity: 0.9 } : { color, weight: 4, opacity: 0.55 },
+    );
+    if (!roadLine && !vehicle.trailPath) return;
+    baseRef.current = buildTrail(seenRef.current, vehicle.trailPath, roadLine);
+    const at = posRef.current;
+    trail.setLatLngs([...baseRef.current, ...(at ? [[at.lat, at.lng]] : [])]);
+  }, [roadLine, vehicle.trailPath, color]);
+
   // React to new motion
   useEffect(() => {
     const p = vehicle.point;
@@ -195,12 +232,15 @@ function AnimatedVehicleMarker({
 
       const hist = (vehicle.initialTrail || [])
         .filter((t) => tsOf(t) <= tsOf(p))
-        .map((t) => [Number(t.latitude), Number(t.longitude)]);
-      hist.push([p.latitude, p.longitude]);
-      trailRef.current = L.polyline(hist.slice(-TRAIL_MAX), {
-        color,
-        weight: 4,
-        opacity: 0.55,
+        .map((t) => ({ lat: Number(t.latitude), lng: Number(t.longitude), ts: tsOf(t) }));
+      hist.push({ lat: p.latitude, lng: p.longitude, ts: tsOf(p) });
+      seenRef.current = hist.slice(-TRAIL_MAX);
+      baseRef.current = buildTrail(seenRef.current, vehicle.trailPath, lineRef.current);
+      const onRoute = !!lineRef.current;
+      trailRef.current = L.polyline(baseRef.current, {
+        color: onRoute ? ROUTE.driven : color,
+        weight: onRoute ? 3 : 4,
+        opacity: onRoute ? 0.9 : 0.55,
         lineCap: "round",
         lineJoin: "round",
         interactive: false,
@@ -235,7 +275,8 @@ function AnimatedVehicleMarker({
     };
     // Still driving towards earlier points? Finish those first, so the bus
     // follows the road instead of cutting the corner.
-    const waypoints = [from, ...pendingRef.current, ...pts];
+    const ahead = [...pendingRef.current, ...pts];
+    const waypoints = [from, ...followRoad(from, ahead, lineRef.current)];
 
     const cum = [0];
     for (let i = 1; i < waypoints.length; i++)
@@ -257,7 +298,8 @@ function AnimatedVehicleMarker({
 
     cancelAnimationFrame(rafRef.current);
     const trail = trailRef.current;
-    const base = trail ? trail.getLatLngs().map((ll) => [ll.lat, ll.lng]) : [];
+    baseRef.current = (trail?.getLatLngs() || []).map((ll) => [ll.lat, ll.lng]).slice(-TRAIL_MAX * 4);
+    const seen = [...seenRef.current, ...pts].slice(-TRAIL_MAX);
 
     const snap =
       motion.jump ||
@@ -275,10 +317,12 @@ function AnimatedVehicleMarker({
         ? bearingDeg(waypoints[waypoints.length - 2], endPt)
         : from.bearing;
       placeAt(endPt.lat, endPt.lng, b, moving);
-      if (trail)
-        trail.setLatLngs(
-          [...base, ...pts.map((q) => [q.lat, q.lng])].slice(-TRAIL_MAX),
-        );
+      baseRef.current = [
+        ...baseRef.current,
+        ...waypoints.slice(1).map((q) => [q.lat, q.lng]),
+      ];
+      seenRef.current = seen;
+      trail?.setLatLngs(baseRef.current);
       return;
     }
 
@@ -321,8 +365,9 @@ function AnimatedVehicleMarker({
       if (trail && (now - lastTrailDraw > TRAIL_REDRAW_MS || t === 1)) {
         lastTrailDraw = now;
         const passed = waypoints.slice(1, i).map((w) => [w.lat, w.lng]);
-        trail.setLatLngs([...base, ...passed, [lat, lng]].slice(-TRAIL_MAX));
+        trail.setLatLngs([...baseRef.current, ...passed, [lat, lng]]);
       }
+      if (t === 1) seenRef.current = seen;
 
       if (t < 1) rafRef.current = requestAnimationFrame(frame);
     };
@@ -531,11 +576,15 @@ function MapLegend() {
             width: 16,
             height: 4,
             borderRadius: 2,
-            background: "#6366F1",
-            opacity: 0.6,
+            background: ROUTE.color,
+            border: `1px solid ${ROUTE.edge}`,
           }}
         />,
         "Route",
+      )}
+      {item(
+        <span style={{ width: 16, height: 3, borderRadius: 2, background: ROUTE.driven }} />,
+        "Driven",
       )}
     </div>
   );
@@ -668,9 +717,9 @@ export default function LiveBusMap({
             <Polyline
               positions={routeLine}
               pathOptions={{
-                color: "#fff",
-                weight: 8,
-                opacity: 0.85,
+                color: hasRoad ? ROUTE.edge : "#fff",
+                weight: 9,
+                opacity: hasRoad ? 1 : 0.85,
                 lineCap: "round",
                 lineJoin: "round",
                 interactive: false,
@@ -679,12 +728,12 @@ export default function LiveBusMap({
             <Polyline
               positions={routeLine}
               pathOptions={{
-                color: "#6366F1",
-                weight: 4,
-                opacity: 0.6,
+                color: ROUTE.color,
+                weight: hasRoad ? 6 : 4,
+                opacity: hasRoad ? 1 : 0.5,
                 lineCap: "round",
                 lineJoin: "round",
-                dashArray: hasRoad ? null : "8 8",
+                dashArray: hasRoad ? null : "2 9",
                 interactive: false,
               }}
             />
@@ -758,6 +807,7 @@ export default function LiveBusMap({
             <AnimatedVehicleMarker
               key={v.id}
               vehicle={v}
+              roadLine={hasRoad && (v.id === followId || vehicles.length === 1 || v.onRoute) ? routeLine : null}
               color={PALETTE[i % PALETTE.length]}
               showLabel={showLabels}
               onFrame={onFrame}

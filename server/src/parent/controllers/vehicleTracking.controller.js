@@ -13,6 +13,8 @@
 //   POST  /api/parent/vehicle-tracking/notifications/test       send yourself a test alert
 //   GET   /api/parent/vehicle-tracking/notifications/settings   { language }
 //   PUT   /api/parent/vehicle-tracking/notifications/settings   { language: en|hi|te }
+//   GET   /api/parent/vehicle-tracking/not-coming?studentId=    "not coming" today + tomorrow
+//   PUT   /api/parent/vehicle-tracking/not-coming?studentId=    { date, session, notComing }
 //   POST  /api/parent/vehicle-tracking/push/register            { token, platform }  (app)
 //   POST  /api/parent/vehicle-tracking/push/unregister          { token }            (logout)
 //
@@ -33,6 +35,7 @@ import {
   normalizeRegNo,
   getLatestPoint,
   getTrail,
+  trailOfTrip,
   getActiveTrips,
   subscribeVehicle,
   openSseStream,
@@ -43,11 +46,13 @@ import {
   computeTripHistory,
   getActiveDays,
   getRouteStopsForMap,
+  drivenRound,
   istDateString,
 } from "../../vehicle/routeEta.service.js";
 import {
   getRoadGeometry,
   snapPathToRoads,
+  snapTrail,
 } from "../../vehicle/roadRouting.service.js";
 import { randomUUID } from "crypto";
 import {
@@ -65,6 +70,8 @@ import {
   deletePushToken,
   isPushConfigured,
 } from "../../vehicle/push.service.js";
+import { absencesOf, setAbsence } from "../../vehicle/busAbsence.service.js";
+import { currentDelay } from "../../driver/driver.delay.js";
 
 // Start the bus-alert notifier when this module loads (set BUS_NOTIFY_ENABLED=0 to disable)
 startBusNotifier();
@@ -252,7 +259,7 @@ export const getChildBusLocation = async (req, res) => {
       ctx.route.id,
     );
 
-    const [trackingSource, trips, location, trail, eta, routeGeometry] =
+    const [trackingSource, trips, location, recent, eta, routeGeometry] =
       await Promise.all([
       ctx.vehicle ? getTrackingSource(ctx.vehicle.id) : null,
       ctx.vehicle ? getActiveTrips([ctx.vehicle.id]) : null,
@@ -268,7 +275,20 @@ export const getChildBusLocation = async (req, res) => {
             6000,
           )
         : null,
-      withTimeout(getRoadGeometry(stops), 5000),
+      // the line in the direction the bus drives now
+      withTimeout(
+        getActiveTrips([ctx.vehicle?.id].filter(Boolean))
+          .catch(() => null)
+          .then((t) => getRoadGeometry(drivenRound(stops, t?.get(ctx.vehicle?.id)?.session))),
+        5000,
+      ),
+    ]);
+
+    const trip = trips?.get(ctx.vehicle?.id);
+    const trail = trailOfTrip(recent, trip);
+    const [delay, trailPath] = await Promise.all([
+      currentDelay(trip?.id),
+      ctx.vehicle ? withTimeout(snapTrail(ctx.vehicle.id, trail, trip?.id), 2500) : null,
     ]);
 
     return res.json({
@@ -288,6 +308,8 @@ export const getChildBusLocation = async (req, res) => {
           (ctx.route.vehicleNumber ? { regNo: ctx.route.vehicleNumber } : null),
         trackingSource, // HARDWARE | PHONE
         driverTripActive: !!trips?.size,
+        delay, // { reason, minutes, createdAt } reported by the driver, or null
+        trailPath, // the trail along the roads, or null
         location,
         trail,
         eta,
@@ -394,7 +416,10 @@ export const getChildBusHistory = async (req, res) => {
       { schoolId: ctx.schoolId },
       ctx.route.id,
     );
-    const routeGeometry = await withTimeout(getRoadGeometry(stops), 4000);
+    const routeGeometry = await withTimeout(
+      getRoadGeometry(drivenRound(stops, data.session)),
+      4000,
+    );
 
     res.json({
       success: true,
@@ -407,6 +432,39 @@ export const getChildBusHistory = async (req, res) => {
     });
   } catch (err) {
     fail(res, "[getChildBusHistory]", err);
+  }
+};
+
+// ─────────────────────────────────────────────────────────────────────────────
+// "Not coming today" — GET / PUT …/not-coming?studentId=
+// ─────────────────────────────────────────────────────────────────────────────
+export const getNotComing = async (req, res) => {
+  try {
+    const ctx = await resolveChildBus(req);
+    if (!ctx.route) return res.json({ success: true, data: [] });
+    res.json({ success: true, data: await absencesOf(ctx.student.id) });
+  } catch (err) {
+    fail(res, "[getNotComing]", err);
+  }
+};
+
+export const saveNotComing = async (req, res) => {
+  try {
+    const ctx = await resolveChildBus(req);
+    if (!ctx.route)
+      throw { status: 404, message: ctx.message || "No school bus" };
+    const { date, session, notComing } = req.body || {};
+    const data = await setAbsence({
+      studentId: ctx.student.id,
+      schoolId: ctx.schoolId,
+      parentId: parentIdOf(req),
+      date,
+      session,
+      notComing,
+    });
+    res.json({ success: true, data });
+  } catch (err) {
+    fail(res, "[saveNotComing]", err);
   }
 };
 

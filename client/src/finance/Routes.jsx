@@ -1,20 +1,23 @@
 // client/src/finance/Routes.jsx
 import { Routes, Route, Navigate } from "react-router-dom";
 import PageLayout from "./components/PageLayout";
+import { lazyPage } from "../shared/lazyPage";
+
+// Each page is loaded when it is opened, so the app starts quickly
+const FinanceDashboard = lazyPage(() => import("./FinanceDashboard"));
+const Studentfinance = lazyPage(() => import("./pages/Studentfinance/Studentfinance"));
+const Teachersfinance = lazyPage(() => import("./pages/Teachersfinance/Teachersfinance"));
+const GroupASalary = lazyPage(() => import("./pages/Teachersfinance/GroupASalary"));
+const GroupBSalary = lazyPage(() => import("./pages/Teachersfinance/GroupBSalary"));
+const GroupCSalary = lazyPage(() => import("./pages/Teachersfinance/GroupCSalary"));
+const GroupDSalary = lazyPage(() => import("./pages/Teachersfinance/GroupDSalary"));
+const Expense = lazyPage(() => import("./pages/Expense/Expense"));
+const FinanceChat = lazyPage(() => import("./pages/chat/FinanceChat"));
+const FinanceHolidayPage = lazyPage(() => import("./pages/holidays/HolidayPage"));
+const FinanceProfile = lazyPage(() => import("./components/Profile"));
+const GalleryViewer = lazyPage(() => import("../shared/components/GalleryViewer"));
+const GalleryVideos = lazyPage(() => import("../shared/components/GalleryVideos"));
  
-import FinanceDashboard from "./FinanceDashboard";
-import Studentfinance from "./pages/Studentfinance/Studentfinance";
-import Teachersfinance from "./pages/Teachersfinance/Teachersfinance";
-import GroupASalary from "./pages/Teachersfinance/GroupASalary";
-import GroupBSalary from "./pages/Teachersfinance/GroupBSalary";
-import GroupCSalary from "./pages/Teachersfinance/GroupCSalary";
-import GroupDSalary from "./pages/Teachersfinance/GroupDSalary";
-import Expense from "./pages/Expense/Expense";
-import FinanceChat from "./pages/chat/FinanceChat";
-import FinanceHolidayPage from "./pages/holidays/HolidayPage";
-import FinanceProfile from "./components/Profile";
-  import GalleryViewer from "../shared/components/GalleryViewer";
-  import GalleryVideos from "../shared/components/GalleryVideos";
  
 const FinanceRoutes = () => {
   return (

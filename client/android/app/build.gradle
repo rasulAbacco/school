@@ -11,8 +11,8 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
 
-        versionCode 3
-        versionName "1.0.3"
+        versionCode 4
+        versionName "1.0.4"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
 
@@ -41,6 +41,8 @@ dependencies {
     // Bus alerts: BusAlertMessagingService extends the push plugin's Firebase service.
     // The plugin keeps firebase-messaging private, so the app declares it too (same version).
     implementation "com.google.firebase:firebase-messaging:${rootProject.ext.has('firebaseMessagingVersion') ? rootProject.ext.firebaseMessagingVersion : '25.0.1'}" // bus alerts
+
+    implementation "com.google.android.play:app-update:2.1.0" // mandatory updates (AppUpdater)
 
     implementation fileTree(include: ['*.jar'], dir: 'libs')
 

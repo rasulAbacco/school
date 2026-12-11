@@ -17,8 +17,9 @@
 // Averages fall back gracefully when there's no history yet:
 //   history (median of past trips) → schedule gaps → distance ÷ 20 km/h
 //
-// The SCHOOL is added as the route's end point (morning pickup) and start
-// point (evening drop). Its location comes from School.latitude/longitude, or
+// Every trip is a round: SCHOOL → stops → SCHOOL. The bus leaves the school
+// empty in the morning and comes back to it empty in the evening; these two
+// extra ends are marked `isDepot`. The school's location comes from School.latitude/longitude, or
 // from SCHOOL_LOCATIONS in .env:  SCHOOL_LOCATIONS={"<school code or id>":[14.6875,77.6177]}
 // or, as a last resort, DEFAULT_SCHOOL_LOCATION=14.687526894282593,77.61770838715896
 // (the default is only used for routes whose stops are within 60 km of it).
@@ -449,11 +450,26 @@ function schoolStop(route, session) {
   };
 }
 
+/** The other end of the round: the empty drive out (PICKUP) or back (DROP). */
+function depotStop(sc, session) {
+  return {
+    ...sc,
+    routeStopId: `${sc.routeStopId}-depot`,
+    landmark:
+      session === "PICKUP" ? "Trip starts from school" : "Back to school",
+    stopOrder: session === "PICKUP" ? -1 : 1e6,
+    isDepot: true,
+  };
+}
+
 function orderedStops(route, session) {
   const sorted = orderedRouteStops(route, session);
   const sc = schoolStop(route, session);
   if (!sc) return sorted;
-  return session === "PICKUP" ? [...sorted, sc] : [sc, ...sorted];
+  const depot = depotStop(sc, session);
+  return session === "PICKUP"
+    ? [depot, ...sorted, sc]
+    : [sc, ...sorted, depot];
 }
 
 function orderedRouteStops(route, session) {
@@ -497,10 +513,27 @@ function orderedRouteStops(route, session) {
 // Works with sparse provider data (1 point/min) by checking the closest approach
 // of every trail segment, not just the raw points.
 // ═══════════════════════════════════════════════════════════════════════════════
-function matchVisits(points, stops) {
+//
+// Every trip is a round from the school. On the way out to the first stop the
+// empty bus often drives past later stops (they are nearer to the school). Such
+// a stop is only "pending": it counts once the bus reaches another stop further
+// on in the order, and is forgotten when the bus does reach the first stop.
+// The school at the end counts only after a real stop was reached.
+// The driver app does the same: driver-app/src/lib/progress.js
+export function matchVisits(points, stops) {
   const visits = stops.map(() => null); // { arrivedAt, departedAt, skipped }
+  const first = stops.findIndex((s) => !s.isSchool);
   let next = 0;
-  let inside = -1;
+  let at = null; // where the bus stands: { j, visit, pending }
+  let pending = null; // { j, visit }
+  let served = false;
+  const school = first > 0 ? stops[0] : null;
+  const onTheWayOut = (j) =>
+    !!school &&
+    next <= first &&
+    j > first &&
+    !stops[j].isSchool &&
+    dist(school, stops[j]) < dist(school, stops[first]);
 
   for (let i = 0; i < points.length; i++) {
     const p = points[i];
@@ -509,16 +542,17 @@ function matchVisits(points, stops) {
         ? points[i - 1]
         : null;
 
-    if (inside >= 0) {
-      if (dist(p, stops[inside]) <= LEAVE_RADIUS_M) continue;
-      visits[inside].departedAt = prev ? prev.t + (p.t - prev.t) / 2 : p.t;
-      inside = -1;
+    if (at) {
+      if (dist(p, stops[at.j]) <= LEAVE_RADIUS_M) continue;
+      at.visit.departedAt = prev ? prev.t + (p.t - prev.t) / 2 : p.t;
+      at = null;
     }
     if (next >= stops.length) continue;
 
     const last = Math.min(stops.length - 1, next + LOOKAHEAD_STOPS);
     for (let j = next; j <= last; j++) {
       const s = stops[j];
+      if (s.isSchool && j > 0 && !served) continue;
       let hit = null;
       if (prev) {
         const c = closestOnSegment(prev, p, s);
@@ -532,17 +566,31 @@ function matchVisits(points, stops) {
       }
       if (!hit) continue;
 
-      for (let k = next; k < j; k++) visits[k] = visits[k] || { skipped: true };
-      visits[j] = {
+      const visit = {
         arrivedAt: hit.t,
         departedAt: hit.insideNow ? null : hit.t,
       };
-      inside = hit.insideNow ? j : -1;
+      if (onTheWayOut(j) && !(pending && j > pending.j)) {
+        pending = { j, visit };
+        at = hit.insideNow ? { j, visit, pending: true } : null;
+        break;
+      }
+      if (pending && j > pending.j) visits[pending.j] = pending.visit;
+      pending = null;
+      for (let k = next; k < j; k++) visits[k] = visits[k] || { skipped: true };
+      visits[j] = visit;
+      if (!s.isSchool) served = true;
+      at = hit.insideNow ? { j, visit } : null;
       next = j + 1;
       break;
     }
   }
-  return { visits, inside, next };
+  return {
+    visits,
+    inside: at && !at.pending ? at.j : -1,
+    next,
+    pending: !!pending,
+  };
 }
 
 /** Bus position projected onto the stop polyline (fallback when no visits). */
@@ -640,6 +688,22 @@ async function resolveRoute(vehicle, routeId) {
   return findRouteForVehicle(vehicle);
 }
 
+/** The trip a driver is running on this bus now, or null. */
+const runningTrip = (vehicleId) =>
+  prisma.driverTrip
+    .findUnique({
+      where: { activeVehicleKey: vehicleId },
+      select: { session: true, startedAt: true },
+    })
+    .catch(() => null); // driver app tables not created yet
+
+/** Stops of getRouteStopsForMap as they are driven: school → stops → school. */
+export function drivenRound(stops, session) {
+  const school = stops[stops.length - 1]?.isSchool ? stops[stops.length - 1] : null;
+  const round = school ? [school, ...stops] : stops;
+  return session === "DROP" ? [...round].reverse() : round;
+}
+
 /** Route stops in stopOrder with coordinates — for drawing the route line. */
 export async function getRouteStopsForMap(vehicleOrSchool, routeId) {
   const schoolId = vehicleOrSchool.schoolId;
@@ -702,7 +766,17 @@ async function computeVehicleEtaUncached(vehicle, { latest, routeId } = {}) {
 
   const nowMin = istMinuteOfDay(now);
   const dayStart = istDayStartMs(now);
-  const { session, window, inWindow } = pickSession(route, nowMin);
+  // The driver's choice (morning / evening) wins over the clock
+  const trip = await runningTrip(vehicle.id);
+  const { session, window, inWindow } = trip
+    ? {
+        session: trip.session,
+        window:
+          routeWindows(route)[trip.session === "PICKUP" ? "pw" : "dw"] ||
+          DEFAULT_WINDOWS[trip.session],
+        inWindow: true,
+      }
+    : pickSession(route, nowMin);
   const stops = orderedStops(route, session);
   const geo = stops.filter((s) => s.hasLocation);
 
@@ -730,8 +804,11 @@ async function computeVehicleEtaUncached(vehicle, { latest, routeId } = {}) {
   const live =
     latest && latest.ageSec != null && latest.ageSec <= LIVE_MAX_AGE_SEC;
 
-  // Today's trail since the session window opened (max 4 h back)
-  const tripFrom = Math.max(dayStart + window.start * 60000, now - 4 * 3600000);
+  // Today's trail since the driver started, or since the session window opened
+  // (max 4 h back)
+  const tripFrom = trip
+    ? trip.startedAt.getTime()
+    : Math.max(dayStart + window.start * 60000, now - 4 * 3600000);
   const trailRaw =
     tripFrom < now
       ? await getPointsBetween(vehicle, new Date(tripFrom), new Date(now), {
@@ -742,19 +819,38 @@ async function computeVehicleEtaUncached(vehicle, { latest, routeId } = {}) {
   if (latest && (!trail.length || toGeo(latest).t > trail[trail.length - 1].t))
     trail.push(toGeo(latest));
 
-  let { visits, inside, next } = matchVisits(trail, geo);
+  let { visits, inside, next, pending } = matchVisits(trail, geo);
   const anyVisit = visits.some((v) => v && !v.skipped);
 
   // No stop reached yet but the bus is clearly mid-route (e.g. tracking started late)
   let assumedPassed = 0;
-  if (!anyVisit && live && geo.length > 1) {
-    const pr = projectOnRoute(toGeo(latest), geo);
+  // Not while a stop is pending: the bus may still be on its way out. Not on a
+  // driver's trip either: we see it from the start, and the driver app shows the
+  // first stop as next until a stop is reached.
+  const loaded = geo.filter((s) => !s.isDepot);
+  if (!trip && !anyVisit && !pending && live && loaded.length > 1) {
+    const pr = projectOnRoute(toGeo(latest), loaded);
     if (pr && pr.dist < 800 && (pr.seg > 0 || pr.frac > 0.25)) {
-      next = pr.seg + 1;
+      next = pr.seg + 1 + (geo[0].isDepot ? 1 : 0);
       assumedPassed = next;
       for (let k = 0; k < next; k++)
         visits[k] = { skipped: true, assumed: true };
     }
+  }
+
+  // Trip started just after leaving the school: do not wait for the school
+  if (
+    trip &&
+    next === 0 &&
+    !visits[0] &&
+    inside < 0 &&
+    geo.length > 1 &&
+    geo[0].isSchool &&
+    trail.length > 1 &&
+    dist(trail[trail.length - 1], geo[0]) > dist(trail[0], geo[0])
+  ) {
+    visits[0] = { skipped: true };
+    next = 1;
   }
 
   // ── Average segment + dwell times ─────────────────────────────────────────
@@ -825,9 +921,16 @@ async function computeVehicleEtaUncached(vehicle, { latest, routeId } = {}) {
   const dwellLive = dwellEst.map((ms) => (TEST_MODE ? ms * pace : ms));
 
   // ── Trip state ────────────────────────────────────────────────────────────
-  const allDone = next >= geo.length && inside < 0;
+  const lastIdx = geo.length - 1;
+  const allDone =
+    next > lastIdx && (inside < 0 || (inside > 0 && geo[inside].isSchool));
+  // All children are home, and the bus no longer sends its way back
+  const onlyWayBack = geo[lastIdx].isDepot && next === lastIdx && inside < 0;
+  // Parked at school before the trip
+  const parked = !trip && inside === 0 && geo[0].isSchool;
   let tripState;
-  if (allDone && anyVisit) tripState = "COMPLETED";
+  if ((allDone && anyVisit) || (onlyWayBack && !live)) tripState = "COMPLETED";
+  else if (parked) tripState = "NOT_STARTED";
   else if (!live) tripState = anyVisit ? "NO_SIGNAL" : "NOT_STARTED";
   else if (anyVisit || assumedPassed || inWindow) tripState = "IN_PROGRESS";
   else tripState = "NOT_STARTED";
@@ -926,7 +1029,11 @@ async function computeVehicleEtaUncached(vehicle, { latest, routeId } = {}) {
     return cumFromStart;
   });
 
-  const outStops = stops.map((s) => {
+  // The bus did not start from the school today: leave that row out
+  const shown = stops.filter(
+    (s) => !(s.isDepot && visits[geoIndex.get(s.routeStopId)]?.skipped),
+  );
+  const outStops = shown.map((s) => {
     const i = geoIndex.get(s.routeStopId);
     if (i == null) return publicStop(s, { state: "UNKNOWN" }, dayStart);
 
@@ -990,9 +1097,9 @@ async function computeVehicleEtaUncached(vehicle, { latest, routeId } = {}) {
     currentPunctuality:
       nextStop?.punctuality ?? lastPassed?.punctuality ?? null,
     progress: {
-      passed: outStops.filter((s) => s.state === "PASSED").length,
-      skipped: outStops.filter((s) => s.state === "SKIPPED").length,
-      total: outStops.length,
+      passed: outStops.filter((s) => !s.isSchool && s.state === "PASSED").length,
+      skipped: outStops.filter((s) => !s.isSchool && s.state === "SKIPPED").length,
+      total: outStops.filter((s) => !s.isSchool).length,
     },
     averages: {
       basedOnTripDays: history?.tripDays ?? 0,
@@ -1047,6 +1154,7 @@ function publicStop(s, x, dayStart) {
     longitude: s.lng,
     hasLocation: s.hasLocation,
     isSchool: !!s.isSchool,
+    isDepot: !!s.isDepot,
     locationIssue: s.locationIssue || null,
     stopOrder: s.stopOrder,
     scheduledTime: s.scheduledTime,
@@ -1280,6 +1388,7 @@ export async function computeTripHistory(
         longitude: s.lng,
         hasLocation: s.hasLocation,
         isSchool: !!s.isSchool,
+        isDepot: !!s.isDepot,
         scheduledTime: sess === "ALL" ? null : s.scheduledTime,
         state:
           sess === "ALL"
@@ -1301,6 +1410,8 @@ export async function computeTripHistory(
         punctuality: punctualityOf(delayMin),
       };
     });
+    // The empty drive from / to the school is shown only when it happened
+    stopsOut = stopsOut.filter((s) => !s.isDepot || s.state === "PASSED");
   }
 
   // ── Path (thinned for transfer) ───────────────────────────────────────────
@@ -1343,8 +1454,8 @@ export async function computeTripHistory(
       maxSpeedKmh: Math.round(maxSpeed),
       avgMovingSpeedKmh:
         movingMs > 0 ? Math.round((distanceM / (movingMs / 1000)) * 3.6) : null,
-      stopsReached: stopsOut.filter((s) => s.state === "PASSED").length,
-      stopsTotal: stopsOut.length,
+      stopsReached: stopsOut.filter((s) => !s.isDepot && s.state === "PASSED").length,
+      stopsTotal: stopsOut.filter((s) => !s.isDepot).length,
     },
     stops: stopsOut,
     path: thinPath, // [lat, lng, tMs, speedKmh]
@@ -1377,6 +1488,7 @@ export async function getTripPlan(vehicle, { routeId, session } = {}) {
       name: s.name,
       stopId: s.stopId,
       isSchool: !!s.isSchool,
+      isDepot: !!s.isDepot,
       lat: s.lat,
       lng: s.lng,
       landmark: s.landmark,
@@ -1387,7 +1499,7 @@ export async function getTripPlan(vehicle, { routeId, session } = {}) {
 
 /**
  * How far along its stops a trip is, from its own GPS points.
- * @param points [{ lat, lng, t }] oldest → newest   @param stops [{ lat, lng }]
+ * @param points [{ lat, lng, t }] oldest → newest   @param stops [{ lat, lng, isSchool }]
  * @returns { next, at } next stop to reach; stop the bus is standing at, or -1
  */
 export function tripProgress(points, stops) {

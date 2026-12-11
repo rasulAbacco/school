@@ -17,6 +17,9 @@ import {
   getVehicleRouteGeometry,
   getRoutesForStopPriority,
   saveRouteStopPriority,
+  getRoadLine,
+  readSchoolLocation,
+  saveSchoolLocation,
 } from "./vehicle.controller.js";
 
 const router = express.Router();
@@ -32,6 +35,9 @@ router.get("/eta", getSchoolVehiclesEta); // ?schoolId=          stop-by-stop ET
 // ── Route stop priority (order / times / on-off) ───────────────────────────
 router.get("/routes", getRoutesForStopPriority); //        ?schoolId=
 router.put("/routes/:routeId/stops", saveRouteStopPriority); // { stops: [...] } in priority order
+router.get("/road-line", getRoadLine); // ?points=lat,lng;lat,lng  line along the roads
+router.get("/school-location", readSchoolLocation); // ?schoolId=
+router.put("/school-location", saveSchoolLocation); // { schoolId, latitude, longitude }
 
 // ── Vehicle management ───────────────────────────────────────────────────────
 router.get("/", getVehicles); // ?schoolId=&includeInactive=

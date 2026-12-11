@@ -20,6 +20,7 @@ import "./src/whatsapp/birthdayCron.js";
 import "./src/whatsapp/meetingReminderCron.js";
 import "./src/whatsapp/anniversaryCron.js";
 import { startReminderCron } from "./src/cron/reminderCron.js";
+import { startAutoEnd } from "./src/driver/driver.autoEnd.js";
 
 import contactRoutes from "./src/contactUs/contact.route.js";
 import subscriptionRoutes from "./src/payment/Upgrade.routes.js";
@@ -106,6 +107,7 @@ app.use("/api/contact", contactRoutes);
 app.use("/api/voice", voiceRoutes);
 
 startReminderCron();
+startAutoEnd(); // bus trips the driver forgot to end
 
 // ==================== HTTP SERVER ====================
 

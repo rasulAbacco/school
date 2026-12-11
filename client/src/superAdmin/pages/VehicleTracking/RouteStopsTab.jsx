@@ -35,6 +35,7 @@ import {
   Route as RouteIcon,
 } from "lucide-react";
 import LiveBusMap from "../../../shared/liveTracking/LiveBusMap";
+import SchoolLocationCard from "./SchoolLocationCard";
 import {
   API_URL,
   fetchJson,
@@ -285,6 +286,43 @@ export default function RouteStopsTab({ schoolId }) {
     return list;
   }, [stops, route]);
 
+  // The preview follows the roads: school → stops in this order → school
+  const [roadLine, setRoadLine] = useState(null);
+  const school = previewStops.find((s) => s.isSchool);
+  const roadPoints = [school, ...previewStops]
+    .filter(Boolean)
+    .map((s) => `${s.latitude},${s.longitude}`)
+    .join(";");
+  useEffect(() => {
+    setRoadLine(null);
+    if (!roadPoints.includes(";")) return;
+    let current = true;
+    let timer = null;
+    let tries = 0;
+    const ask = async () => {
+      const d = await fetchJson(
+        `${BASE}/road-line?points=${encodeURIComponent(roadPoints)}`,
+      ).catch(() => null);
+      if (!current) return;
+      if (d?.data) setRoadLine(d.data);
+      else if (++tries < 4) timer = setTimeout(ask, 12000);
+    };
+    timer = setTimeout(ask, 700); // not for every step while dragging
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [roadPoints]);
+
+  const knownStops = useMemo(
+    () =>
+      routes
+        .flatMap((r) => r.stops)
+        .filter((s) => s.latitude != null)
+        .map((s) => ({ lat: s.latitude, lng: s.longitude, name: s.name })),
+    [routes],
+  );
+
   const counts = {
     total: stops.length,
     off: stops.filter((s) => !s.isActive).length,
@@ -350,6 +388,14 @@ export default function RouteStopsTab({ schoolId }) {
         color: "#111827",
       }}
     >
+      <SchoolLocationCard
+        schoolId={schoolId}
+        stops={knownStops}
+        onSaved={() => {
+          if (!dirty) load();
+          setNotice("School location saved. Trips now start and end there.");
+        }}
+      />
       {/* Route picker */}
       <div
         style={{
@@ -419,23 +465,6 @@ export default function RouteStopsTab({ schoolId }) {
           ✓ {notice}
         </div>
       )}
-      {route && route.school?.latitude == null && (
-        <div
-          style={{
-            padding: "10px 14px",
-            background: "#FFFBEB",
-            border: "1px solid #FDE68A",
-            color: "#92400E",
-            borderRadius: 8,
-            marginBottom: 12,
-            fontSize: 13,
-          }}
-        >
-          The school's map location is not set, so routes can't start/end at the
-          school. Set School latitude/longitude (or DEFAULT_SCHOOL_LOCATION on
-          the server).
-        </div>
-      )}
 
       {loading && (
         <div
@@ -497,9 +526,8 @@ export default function RouteStopsTab({ schoolId }) {
             </div>
 
             <div style={{ fontSize: 12, color: "#6B7280", marginBottom: 8 }}>
-              Priority 1 is the first pickup in the morning. Drag{" "}
-              <GripVertical size={12} style={{ verticalAlign: "middle" }} />,
-              use ▲ ▼, or type a position.
+              Priority 1 is the first pickup in the morning. Drag a stop, use
+              ▲ ▼, or type a position.
             </div>
 
             <div
@@ -733,6 +761,7 @@ export default function RouteStopsTab({ schoolId }) {
           <div style={{ flex: "1 1 360px", minWidth: 0 }}>
             <LiveBusMap
               stops={previewStops}
+              routeGeometry={roadLine}
               fitKey={mapKey}
               legend
               height="clamp(320px, 55vh, 560px)"

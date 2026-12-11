@@ -3,19 +3,27 @@
 // Parent bus alerts — "bus has started", "bus left <stop>", "your stop is next",
 // "arriving in 5 min", "bus is at your stop"
 //
-//   useBusAlerts()       list + live stream + voice + language + phone push
+//   <BusAlertsProvider/> around the parent layout: one live connection for the
+//                        whole app, so alerts pop up and are spoken on EVERY
+//                        parent page, and the phone is registered at login
 //   <BusAlertsPanel/>    card for the Bus tracking page
-//   <BusAlertListener/>  invisible: mount once in the parent layout so alerts pop
-//                        up and are spoken on EVERY parent page
 //
 // Language: English / हिन्दी / తెలుగు — chosen here, saved on the server, so the
 //           server writes every alert (and phone push) in that language.
-// Voice:    app (Capacitor) → native text-to-speech plugin
+// Voice:    every alert is read in English first, then in the chosen language.
+//           app (Capacitor) → native voice, on from the start
 //           browser          → Web Speech API (needs one tap: the Voice switch)
 // App closed: handled natively by Firebase push + BusAlertMessagingService.
 // ═══════════════════════════════════════════════════════════════════════════════
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   Bell,
   BellRing,
@@ -32,9 +40,14 @@ import {
   authHeaders,
 } from "../../shared/liveTracking/liveTracking";
 import {
+  installNativeVoices,
   isNativeApp,
+  nativeSpeaksInBackground,
+  nativeVoices,
   registerParentPush,
+  setNativeVoice,
   speakNative,
+  stopNativeVoice,
 } from "../../shared/push/parentPush";
 
 const BASE = `${API_URL}/api/parent/vehicle-tracking/notifications`;
@@ -53,13 +66,13 @@ export const ALERT_LANGS = [
     code: "hi",
     label: "हिन्दी",
     sample:
-      "वॉइस अलर्ट चालू हैं। स्कूल बस निकलने पर और आपके स्टॉप के पास पहुँचने पर आपको बताया जाएगा।",
+      "वॉइस अलर्ट चालू हैं। स्कूल बस निकलने पर और आपके स्टॉप के पास आने पर आपको बताया जाएगा।",
   },
   {
     code: "te",
     label: "తెలుగు",
     sample:
-      "వాయిస్ అలర్ట్‌లు ఆన్ అయ్యాయి. స్కూల్ బస్ బయలుదేరినప్పుడు మరియు మీ స్టాప్ దగ్గరకు వచ్చినప్పుడు మీకు తెలియజేస్తాము.",
+      "వాయిస్ అలర్ట్‌లు ఆన్ అయ్యాయి. స్కూల్ బస్సు బయలుదేరినప్పుడు, మీ స్టాప్ దగ్గరికి వచ్చినప్పుడు మీకు చెప్తాం.",
   },
 ];
 const LOCALE = { en: "en-IN", hi: "hi-IN", te: "te-IN" };
@@ -80,33 +93,44 @@ const writePref = (k, v) => {
   }
 };
 
-/**
- * Speak a message in the given language. Messages are QUEUED, so
- * "bus left X" followed by "your stop is next" are both heard in order.
- */
-export function speak(
-  text,
-  { lang = "en", interrupt = false, fallbackEn = null } = {},
-) {
-  if (!text) return;
-  if (isNativeApp()) {
-    speakNative(text, lang, { interrupt, fallbackEn });
-    return;
-  }
+const scriptOf = (text) =>
+  /[\u0C00-\u0C7F]/.test(text) ? "te" : /[\u0900-\u097F]/.test(text) ? "hi" : "en";
+
+/** What to read aloud for an alert: English, then the parent's language */
+function linesOf(a) {
+  if (a.speech?.length) return a.speech;
+  const lang = scriptOf(a.message || "");
+  return [
+    ...(lang !== "en" && a.messageEn ? [{ lang: "en", text: a.messageEn }] : []),
+    { lang, text: a.message },
+  ];
+}
+const sampleLines = (lang) =>
+  ALERT_LANGS.filter((l) => l.code === "en" || l.code === lang).map((l) => ({
+    lang: l.code,
+    text: l.sample,
+  }));
+
+/** Read lines aloud. Alerts are QUEUED, so two that arrive together are both heard. */
+export function speak(lines, { id = null, interrupt = false } = {}) {
+  if (isNativeApp()) return void speakNative(lines, { id, interrupt });
   try {
     if (!("speechSynthesis" in window)) return;
     if (interrupt) window.speechSynthesis.cancel();
-    const locale = LOCALE[lang] || "en-IN";
     const voices = window.speechSynthesis.getVoices();
-    const voice =
-      voices.find((v) => v.lang === locale) ||
-      voices.find((v) => v.lang?.startsWith(lang));
-    const useText = !voice && lang !== "en" && fallbackEn ? fallbackEn : text;
-    const u = new SpeechSynthesisUtterance(useText);
-    u.lang = voice ? locale : useText === text ? locale : "en-IN";
-    u.rate = 0.95;
-    if (voice) u.voice = voice;
-    window.speechSynthesis.speak(u);
+    for (const { lang, text } of lines) {
+      const locale = LOCALE[lang] || LOCALE.en;
+      const voice =
+        voices.find((v) => v.lang.replace("_", "-") === locale) ||
+        voices.find((v) => v.lang.startsWith(lang));
+      // Telugu letters read by an English voice are silence or noise
+      if (!voice && lang !== "en" && voices.length) continue;
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = voice?.lang || locale;
+      u.rate = 0.95;
+      if (voice) u.voice = voice;
+      window.speechSynthesis.speak(u);
+    }
   } catch {
     /* ignore */
   }
@@ -129,11 +153,11 @@ function browserNotify(a) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-export function useBusAlerts({ onAlert, speakAlerts = true } = {}) {
+function useBusAlerts({ onAlert } = {}) {
   const [alerts, setAlerts] = useState([]);
   const [unread, setUnread] = useState(0);
   const [voice, setVoiceState] = useState(
-    () => readPref(VOICE_KEY, "0") === "1",
+    () => readPref(VOICE_KEY, isNativeApp() ? "1" : "0") === "1",
   );
   const [lang, setLangState] = useState(() => readPref(LANG_KEY, "en"));
   const [pushConfigured, setPushConfigured] = useState(null);
@@ -163,6 +187,7 @@ export function useBusAlerts({ onAlert, speakAlerts = true } = {}) {
       })
       .catch(() => {});
     registerParentPush();
+    if (isNativeApp()) setNativeVoice(voiceRef.current);
   }, []);
 
   const load = useCallback(async () => {
@@ -187,20 +212,18 @@ export function useBusAlerts({ onAlert, speakAlerts = true } = {}) {
       setAlerts((prev) => [{ ...a, read: false }, ...prev].slice(0, 50));
       setUnread((n) => n + 1);
       if (!live) return;
-      if (speakAlerts && voiceRef.current)
-        speak(a.message, {
-          lang: a.lang || langRef.current,
-          fallbackEn: a.messageEn,
-        });
-      if (speakAlerts) browserNotify(a);
+      if (voiceRef.current && !(document.hidden && nativeSpeaksInBackground()))
+        speak(linesOf(a), { id: a.id });
+      browserNotify(a);
       onAlertRef.current?.(a);
     },
-    [speakAlerts],
+    [],
   );
 
   useEffect(() => {
     load();
     const id = setInterval(async () => {
+      if (document.hidden) return; // saves battery; the phone gets a push
       try {
         const d = await fetchJson(BASE);
         (d.data || [])
@@ -228,12 +251,10 @@ export function useBusAlerts({ onAlert, speakAlerts = true } = {}) {
   const setVoice = (on) => {
     setVoiceState(on);
     writePref(VOICE_KEY, on ? "1" : "0");
-    if (on)
-      speak(ALERT_LANGS.find((l) => l.code === langRef.current)?.sample, {
-        lang: langRef.current,
-        interrupt: true,
-      });
-    else if (!isNativeApp()) window.speechSynthesis?.cancel?.();
+    if (isNativeApp()) setNativeVoice(on);
+    if (on) speak(sampleLines(langRef.current), { interrupt: true });
+    else if (isNativeApp()) stopNativeVoice();
+    else window.speechSynthesis?.cancel?.();
   };
 
   const setLang = async (code) => {
@@ -248,11 +269,7 @@ export function useBusAlerts({ onAlert, speakAlerts = true } = {}) {
     } catch (e) {
       setError(e.message);
     }
-    if (voiceRef.current)
-      speak(ALERT_LANGS.find((l) => l.code === code)?.sample, {
-        lang: code,
-        interrupt: true,
-      });
+    if (voiceRef.current) speak(sampleLines(code), { interrupt: true });
   };
 
   const enableBrowserNotifications = async () => {
@@ -308,6 +325,7 @@ const TYPE_STYLE = {
   STUDENT_BOARDED: { bg: "#F0FDF4", color: "#166534", icon: "✅" },
   STUDENT_DROPPED: { bg: "#F0FDF4", color: "#166534", icon: "🏠" },
   STUDENT_ABSENT: { bg: "#FEF2F2", color: "#991B1B", icon: "⚠️" },
+  BUS_LATE: { bg: "#FEF3C7", color: "#92400E", icon: "🐢" },
   TEST: { bg: "#F3F4F6", color: "#374151", icon: "🔔" },
 };
 
@@ -384,27 +402,80 @@ export function BusAlertToast({ alert, onClose }) {
   );
 }
 
-/** Mount once in the parent layout → alerts pop up + speak on every page. */
-export function BusAlertListener() {
+const BusAlertsContext = createContext(null);
+
+/** Around the parent layout → alerts pop up + speak on every page. */
+export function BusAlertsProvider({ children }) {
   const [toast, setToast] = useState(null);
-  useBusAlerts({ onAlert: setToast });
-  return <BusAlertToast alert={toast} onClose={() => setToast(null)} />;
+  const alerts = useBusAlerts({ onAlert: setToast });
+  const close = useCallback(() => setToast(null), []);
+  return (
+    <BusAlertsContext.Provider value={alerts}>
+      {children}
+      <BusAlertToast alert={toast} onClose={close} />
+    </BusAlertsContext.Provider>
+  );
 }
 
-/**
- * Card for the Bus tracking page.
- * If <BusAlertListener/> is mounted in the parent layout, pass
- * listenerMounted so the alert isn't shown / spoken twice.
- */
-export function BusAlertsPanel({ studentId = null, listenerMounted = false }) {
-  const showToasts = !listenerMounted;
-  const [toast, setToast] = useState(null);
+export const useNewestBusAlert = () => useContext(BusAlertsContext)?.alerts[0];
+
+/** The phone has no voice for the chosen language: alerts are only read in English */
+function MissingVoice({ lang }) {
+  const [voices, setVoices] = useState(null);
+  useEffect(() => {
+    if (!isNativeApp()) return;
+    const check = () =>
+      document.hidden || nativeVoices().then((v) => setVoices(v));
+    check();
+    document.addEventListener("visibilitychange", check); // back from the download page
+    return () => document.removeEventListener("visibilitychange", check);
+  }, []);
+  if (voices?.silent)
+    return (
+      <div style={{ fontSize: 13, color: "#92400E", marginBottom: 10 }}>
+        Your phone is on silent, so alerts are not read aloud now.
+      </div>
+    );
+  if (!voices || voices[lang] !== false) return null;
+  const name = { en: "English", hi: "Hindi", te: "Telugu" }[lang];
+  return (
+    <div
+      style={{
+        background: "#FFFBEB",
+        border: "1px solid #FDE68A",
+        borderRadius: 10,
+        padding: "10px 12px",
+        marginBottom: 10,
+        fontSize: 13,
+        color: "#92400E",
+      }}
+    >
+      The {name} voice is not on this phone yet.
+      <button
+        onClick={() => installNativeVoices().catch(() => {})}
+        style={{
+          display: "block",
+          marginTop: 8,
+          border: 0,
+          borderRadius: 8,
+          background: "#92400E",
+          color: "#fff",
+          fontWeight: 700,
+          fontSize: 13,
+          padding: "9px 14px",
+        }}
+      >
+        Download {name} voice (free)
+      </button>
+    </div>
+  );
+}
+
+/** Card for the Bus tracking page (needs BusAlertsProvider around the layout). */
+export function BusAlertsPanel({ studentId = null }) {
   const [testing, setTesting] = useState(false);
   const [testMsg, setTestMsg] = useState("");
-  const a = useBusAlerts({
-    onAlert: showToasts ? setToast : undefined,
-    speakAlerts: showToasts,
-  });
+  const a = useContext(BusAlertsContext);
 
   const runTest = async () => {
     setTesting(true);
@@ -446,9 +517,6 @@ export function BusAlertsPanel({ studentId = null, listenerMounted = false }) {
         padding: "14px 16px",
       }}
     >
-      {showToasts && (
-        <BusAlertToast alert={toast} onClose={() => setToast(null)} />
-      )}
       <div
         style={{
           display: "flex",
@@ -547,6 +615,16 @@ export function BusAlertsPanel({ studentId = null, listenerMounted = false }) {
           <Send size={13} /> {testing ? "Sending…" : "Send test alert"}
         </button>
       </div>
+      {a.voice && (
+        <div style={{ fontSize: 12.5, color: "#6B7280", marginBottom: 8 }}>
+          {a.lang === "en"
+            ? "Every alert is read aloud in English."
+            : `Every alert is read aloud in English, then in ${
+                ALERT_LANGS.find((l) => l.code === a.lang)?.label
+              }.`}
+        </div>
+      )}
+      {a.voice && <MissingVoice lang={a.lang} />}
       {isNativeApp() && a.pushConfigured === false && (
         <div style={{ fontSize: 11.5, color: "#B45309", marginBottom: 8 }}>
           Alerts with the app closed are not set up on the server yet
@@ -615,12 +693,7 @@ export function BusAlertsPanel({ studentId = null, listenerMounted = false }) {
                   </div>
                 </div>
                 <button
-                  onClick={() =>
-                    speak(n.message, {
-                      lang: n.lang || a.lang,
-                      interrupt: true,
-                    })
-                  }
+                  onClick={() => speak(linesOf(n), { interrupt: true })}
                   aria-label="Play"
                   title="Play"
                   style={{

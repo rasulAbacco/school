@@ -3,6 +3,7 @@ import React, { useState } from "react";
 import Sidebar from "./Sidebar";
 import Navbar from "./Navbar";
 import SosAlerts from "../../shared/fleet/SosAlerts";
+import RecordAlerts from "../../shared/fleet/RecordAlerts";
 
 function getBusHeadUser() {
   try {
@@ -24,6 +25,7 @@ function PageLayout({ children }) {
       <div className="flex-1 flex flex-col overflow-hidden">
         <Navbar onMenuClick={() => setSidebarOpen(true)} user={user} />
         <SosAlerts />
+        <RecordAlerts to="/busHead/bus-records" />
         <main className="flex-1 overflow-y-auto" style={{ padding: 20 }}>
           {children}
         </main>

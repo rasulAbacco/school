@@ -2,13 +2,14 @@
 // For Super Admin, Admin and Bus Head, limited to their schools.
 import { prisma } from "../config/db.js";
 import { ridersOf } from "../driver/driver.students.js";
+import { currentDelay } from "../driver/driver.delay.js";
+import { absentStudents, istDay } from "../vehicle/busAbsence.service.js";
 import { getLatestPhonePoint } from "../vehicle/liveTracking.service.js";
 import { handle } from "./fleet.controller.js";
 import { schoolIdsInScope } from "./fleet.scope.js";
 
-const IST_MS = 330 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
-const today = () => new Date(Date.now() + IST_MS).toISOString().slice(0, 10);
+const today = istDay;
 
 // GET /api/fleet/boarding?schoolId=&date=YYYY-MM-DD — trips of a day with students
 export const listBoarding = handle("[fleet boarding]", async (req, res) => {
@@ -57,8 +58,11 @@ export const listBoarding = handle("[fleet boarding]", async (req, res) => {
             list.push({ id: r.id, name: r.name, stopName: r.stopName, status: null, markedAt: null });
       }
       list.sort((a, b) => a.name.localeCompare(b.name));
+      const away = await absentStudents(list.map((s) => s.id), t.session, date);
+      for (const s of list) s.notComing = away.has(s.id); // the parent said so
       return {
         ...t,
+        delay: t.status === "ACTIVE" ? await currentDelay(t.id) : null,
         driverName: driver.name,
         regNo: vehicle.regNo,
         busName: vehicle.vehicleName,

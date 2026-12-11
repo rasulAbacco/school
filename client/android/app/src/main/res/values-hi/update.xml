@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Texts of AppUpdater. Not in strings.xml: build-foundation.js writes that file anew. -->
+<resources>
+    <string name="update_title">अपडेट ज़रूरी है</string>
+    <string name="update_message">इस ऐप का नया वर्शन आ गया है। आगे बढ़ने के लिए कृपया अपडेट करें।</string>
+    <string name="update_now">अपडेट करें</string>
+    <string name="update_close_app">ऐप बंद करें</string>
+</resources>

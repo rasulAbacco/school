@@ -9,8 +9,10 @@ import {
   getTripPlan,
   tripProgress,
 } from "../vehicle/routeEta.service.js";
-import { markStudents, studentsOfTrip } from "./driver.students.js";
+import { markStudents, notComingCounts, studentsOfTrip } from "./driver.students.js";
+import { reportDelay } from "./driver.delay.js";
 import { raiseAlert, cancelAlert, openAlertOf, publicAlert } from "./driver.alert.js";
+import { addPhoto, addRecord, askCorrection, listRecords, photoFor } from "./driver.records.js";
 import { getRoadGeometry } from "../vehicle/roadRouting.service.js";
 
 const RENEW_BEFORE_SEC = 15 * 24 * 3600;
@@ -78,7 +80,15 @@ export const myBus = handle("[driver my-bus]", async (req, res) => {
   const plan = route
     ? await getTripPlan(bus, { session: trip?.session }).catch(() => null)
     : null;
-  const names = plan?.stops?.map((s) => s.name) || [];
+  // start / destination / stops are for app versions before 1.1
+  const names = plan?.stops?.filter((s) => !s.isDepot).map((s) => s.name) || [];
+  const rounds = {};
+  if (route)
+    for (const session of ["PICKUP", "DROP"])
+      rounds[session] = await getTripPlan(bus, { session }).then(
+        (p) => p?.stops.map((s) => ({ name: s.name, isSchool: s.isSchool })) || [],
+        () => [],
+      );
   const expiresSoon =
     req.driverTokenExp - Date.now() / 1000 < RENEW_BEFORE_SEC;
   res.json({
@@ -102,6 +112,8 @@ export const myBus = handle("[driver my-bus]", async (req, res) => {
         start: names[0] || null,
         destination: names[names.length - 1] || null,
         stops: names,
+        rounds, // both trips from start to end, the school included
+        notComing: await notComingCounts(route.id), // { PICKUP: n, DROP: n } today
       },
       trip: publicTrip(trip),
     },
@@ -191,6 +203,35 @@ export const tripStudents = handle("[driver students]", async (req, res) => {
   const { tripId, marks } = req.body || {};
   const trip = await tripForUpload(req.driver, tripId);
   res.json({ success: true, ...(await markStudents(trip, req.driver.vehicle, marks)) });
+});
+
+// POST /api/driver/trip/delay { id, tripId, reason, minutes? } — "Bus is late"
+export const tripDelay = handle("[driver delay]", async (req, res) => {
+  const trip = await tripForUpload(req.driver, req.body?.tripId);
+  await reportDelay(trip, req.driver.vehicle, req.body);
+  res.json({ success: true });
+});
+
+// ── KM, fuel, weekly check and expenses ──────────────────────────────────────
+// GET /api/driver/records?month=YYYY-MM
+export const recordList = handle("[driver records]", async (req, res) => {
+  res.json({ success: true, data: await listRecords(req.driver, String(req.query.month || "")) });
+});
+// POST /api/driver/records { id, type, date, vehicleId, ... }
+export const recordAdd = handle("[driver record]", async (req, res) => {
+  res.json({ success: true, data: await addRecord(req.driver, req.body) });
+});
+// POST /api/driver/records/:id/corrections { id, values, reason }
+export const recordCorrect = handle("[driver record correction]", async (req, res) => {
+  res.json({ success: true, data: await askCorrection(req.driver, req.params.id, req.body) });
+});
+// POST /api/driver/records/:id/photos?id=&slot= — the JPEG itself is the body
+export const recordPhoto = handle("[driver record photo]", async (req, res) => {
+  res.json({ success: true, data: await addPhoto(req.driver, req.params.id, req.query, req.body) });
+});
+// GET /api/driver/records/photos/:id → { url } that works for a few minutes
+export const recordPhotoUrl = handle("[driver record photo url]", async (req, res) => {
+  res.json({ success: true, data: await photoFor(req.driver, req.params.id) });
 });
 
 // POST /api/driver/sos { id, tripId, latitude?, longitude? }

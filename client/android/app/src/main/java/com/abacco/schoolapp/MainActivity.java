@@ -1,13 +1,37 @@
 package com.abacco.schoolapp;
 
 import android.content.pm.ApplicationInfo;
+import android.os.Bundle;
 import android.webkit.PermissionRequest;
 import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 
+import com.abacco.busalerts.BusVoicePlugin;
 import com.getcapacitor.BridgeActivity;
+import com.google.android.play.core.appupdate.AppUpdateManagerFactory;
 
 public class MainActivity extends BridgeActivity {
+
+    private AppUpdater updater;
+
+    @Override
+    public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(BusVoicePlugin.class); // reads bus alerts aloud
+        super.onCreate(savedInstanceState);
+        updater = new AppUpdater(this, AppUpdateManagerFactory.create(this));
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        updater.check(); // a new version on the Play Store must be installed
+    }
+
+    @Override
+    public void onDestroy() {
+        updater.close();
+        super.onDestroy();
+    }
 
     @Override
     public void onStart() {

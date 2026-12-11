@@ -17,6 +17,8 @@ import {
   saveBusAlertSettings,
   registerPushToken,
   unregisterPushToken,
+  getNotComing,
+  saveNotComing,
 } from "../controllers/vehicleTracking.controller.js";
 
 const router = express.Router();
@@ -36,5 +38,7 @@ router.get("/notifications/settings", getBusAlertSettings); //     { language }
 router.put("/notifications/settings", saveBusAlertSettings); //    { language: en|hi|te }
 router.post("/push/register", registerPushToken); //               { token, platform } from the app
 router.post("/push/unregister", unregisterPushToken); //           { token } on logout //           ?studentId=&date=YYYY-MM-DD&session=PICKUP|DROP|ALL
+router.get("/not-coming", getNotComing); //                          ?studentId=  today + tomorrow
+router.put("/not-coming", saveNotComing); //                          ?studentId=  { date, session, notComing }
 
 export default router;

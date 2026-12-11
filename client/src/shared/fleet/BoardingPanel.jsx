@@ -15,16 +15,21 @@ const STATUS = {
   BOARDED: { label: "Boarded", color: "#15803D" },
   DROPPED: { label: "Got off", color: "#15803D" },
   ABSENT: { label: "Not on bus", color: "#B91C1C" },
+  notComing: { label: "Not coming (parent)", color: "#6B7280" },
   none: { label: "Not marked", color: "#92400E" },
 };
+
+const REASON = { TRAFFIC: "traffic", BREAKDOWN: "breakdown", ROAD: "road closed", WEATHER: "rain" };
 
 function Trip({ trip, showSchoolName }) {
   const [open, setOpen] = useState(trip.status === "ACTIVE");
   const count = (s) => trip.students.filter((x) => x.status === s).length;
+  const notComing = trip.students.filter((x) => !x.status && x.notComing).length;
   const facts = [
     trip.session === "DROP" ? `${count("DROPPED")} got off` : `${count("BOARDED")} boarded`,
     `${count("ABSENT")} not on bus`,
-    count(null) ? `${count(null)} not marked` : "",
+    notComing ? `${notComing} not coming` : "",
+    count(null) - notComing > 0 ? `${count(null) - notComing} not marked` : "",
   ].filter(Boolean);
   const Icon = open ? ChevronUp : ChevronDown;
   return (
@@ -43,6 +48,12 @@ function Trip({ trip, showSchoolName }) {
           <span style={{ ...muted, display: "block", marginTop: 2 }}>
             {[showSchoolName && trip.schoolName, trip.driverName, `${time(trip.startedAt)}${trip.endedAt ? ` – ${time(trip.endedAt)}` : ""}`].filter(Boolean).join(" · ")}
           </span>
+          {trip.delay && (
+            <span style={{ display: "block", fontSize: 13, fontWeight: 700, marginTop: 4, color: "#B45309" }}>
+              Late{REASON[trip.delay.reason] ? `: ${REASON[trip.delay.reason]}` : ""}
+              {trip.delay.minutes ? `, about ${trip.delay.minutes} min` : ""} (reported {time(trip.delay.createdAt)})
+            </span>
+          )}
           <span style={{ display: "block", fontSize: 13, fontWeight: 600, marginTop: 4 }}>
             {trip.students.length ? facts.join(" · ") : "No students on this route"}
           </span>
@@ -52,7 +63,7 @@ function Trip({ trip, showSchoolName }) {
       {open && trip.students.length > 0 && (
         <ul style={{ listStyle: "none", margin: 0, padding: "0 16px 8px" }}>
           {trip.students.map((s) => {
-            const st = STATUS[s.status || "none"];
+            const st = STATUS[s.status || (s.notComing ? "notComing" : "none")];
             return (
               <li key={s.id} style={{ display: "flex", justifyContent: "space-between", gap: 12, padding: "9px 0", borderTop: "1px solid #F3F4F6", fontSize: 14 }}>
                 <span style={{ minWidth: 0, overflowWrap: "anywhere" }}>

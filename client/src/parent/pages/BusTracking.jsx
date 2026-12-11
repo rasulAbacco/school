@@ -49,7 +49,8 @@ import StopEtaTimeline, {
   stopNumbers,
 } from "../../shared/liveTracking/StopEtaTimeline";
 import TripHistoryPanel from "../../shared/liveTracking/TripHistoryPanel";
-import { BusAlertsPanel } from "../components/BusAlerts";
+import { BusAlertsPanel, useNewestBusAlert } from "../components/BusAlerts";
+import NotComing from "../components/NotComing";
 import useRouteEta from "../../shared/liveTracking/useRouteEta";
 import {
   API_URL,
@@ -111,6 +112,43 @@ function Pill({ color, bg, children }) {
     >
       {children}
     </span>
+  );
+}
+
+const LATE_REASON = {
+  TRAFFIC: "because of traffic",
+  BREAKDOWN: "because it has broken down",
+  ROAD: "because a road is closed",
+  WEATHER: "because of rain",
+};
+
+/** What the driver reported with "Bus is late" */
+function LateNote({ delay }) {
+  if (!delay) return null;
+  return (
+    <div
+      role="status"
+      style={{
+        display: "flex",
+        gap: 10,
+        padding: "12px 14px",
+        background: "#FEF3C7",
+        border: "1px solid #FCD34D",
+        color: "#78350F",
+        borderRadius: 12,
+        fontSize: 14,
+        lineHeight: 1.45,
+      }}
+    >
+      <Clock size={18} style={{ flexShrink: 0, marginTop: 1 }} />
+      <span>
+        <strong>
+          The bus is late{delay.minutes ? `, about ${delay.minutes} minutes` : ""}
+        </strong>{" "}
+        {LATE_REASON[delay.reason] || ""}. The driver said so at{" "}
+        {formatClock(delay.createdAt)}.
+      </span>
+    </div>
   );
 }
 
@@ -204,6 +242,7 @@ export default function BusTracking() {
                     vehicleType: data.vehicle.vehicleType,
                     trackingSource: data.trackingSource,
                     initialTrail: data.trail || [],
+                    trailPath: data.trailPath || null, // the same along the roads
                     point: null,
                   }
                 : prev;
@@ -230,6 +269,25 @@ export default function BusTracking() {
     geometryRef.current = null;
     load({ full: true });
   }, [load]);
+
+  // The road line is sometimes not ready yet: ask again instead of keeping a dashed line
+  const noRoadLine = !!info?.route && !info.routeGeometry && info.stops?.length > 1;
+  const roadTries = useRef(0);
+  useEffect(() => {
+    if (!noRoadLine) return;
+    roadTries.current = 0;
+    const id = setInterval(() => {
+      if (++roadTries.current > 5) clearInterval(id);
+      else load();
+    }, 10000);
+    return () => clearInterval(id);
+  }, [noRoadLine, load]);
+
+  // The driver pressed "Bus is late": show it without waiting for a reload
+  const newestAlert = useNewestBusAlert();
+  useEffect(() => {
+    if (newestAlert?.type === "BUS_LATE") load();
+  }, [newestAlert?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Stable URL builders for the History tab (a new function every render made
   // the history panel reload in a loop)
@@ -325,7 +383,7 @@ export default function BusTracking() {
     : -1;
   const stopsAway =
     myIndex >= 0 && nextIndex >= 0 && myIndex >= nextIndex
-      ? myIndex - nextIndex
+      ? etaStops.slice(nextIndex, myIndex).filter((s) => !s.isSchool).length
       : null;
 
   const myStopLatLng =
@@ -565,6 +623,7 @@ export default function BusTracking() {
               flex: "2 1 520px",
             }}
           >
+            <LateNote delay={info.delay} />
             <LiveBusMap
               vehicles={mapVehicles}
               stops={mapStops}
@@ -655,6 +714,14 @@ export default function BusTracking() {
           >
             {/* Bus alerts: started / arriving in 10-5-2 min / arrived — with voice */}
             <BusAlertsPanel studentId={info.student?.id || studentId || null} />
+
+            {info.student?.id && (
+              <NotComing
+                studentId={info.student.id}
+                studentName={info.student.name}
+                pickupType={info.pickupType}
+              />
+            )}
 
             {/* Your stop */}
             {info.myStop && (

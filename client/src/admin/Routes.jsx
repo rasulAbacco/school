@@ -2,45 +2,48 @@
 import React from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
 import PageLayout from "./components/PageLayout";
+import { lazyPage } from "../shared/lazyPage";
 
-import Dashboard from "./dashboard/Dashboard";
-import StudentsList from "./pages/students/StudentsList";
-import AddStudents from "./pages/students/AddStudents";
-import StudentView from "./pages/students/StudentView";
-import TeachersPage from "./pages/teachers/TeachersPage";
-import ClassesList from "./pages/classes/ClassesList";
-import SchoolTimingsPage from "./pages/classes/SchoolTimingsPage";
-import SubjectsPage from "./pages/classes/SubjectsPage";
-import CreateSectionsPage from "./pages/classes/CreateSectionsPage";
-import TimetablePage from "./pages/classes/TimetablePage";
-import ClassTimetableViewPage from "./pages/classes/ClassTimetableViewPage";
-import AttendanceList from "./pages/attendances/AttendanceList";
-import ExamsList from "./pages/Exams/ExamsList";
-import MeetingsList from "./pages/meeting/MeetingsList";
-import CurriculumList from "./pages/curriculum/CurriculumList";
-import GalleryPage from "./pages/gallery/GalleryPage.jsx";
-import HolidayList from "./pages/holidays/HolidayList.jsx";
-import Settings from "./pages/settings/Settings";
-import StreamsPage from "./pages/classes/StreamsPage";
-import CoursesPage from "./pages/classes/CoursesPage";
-import PromotionPage from "./pages/classes/PromotionPage";
-import ReadmissionPage from "./pages/classes/ReadmissionPage";
-import AdminAwardsPage from "./pages/awardspage/Adminawardspage.jsx";
-import ExamsPage from "./pages/Exams/Examspage.jsx";
-import ActivitiesList from "./pages/activities/ActivitiesList";
-import StaffList from "./pages/Staff/StaffList.jsx";
-import TransportPage from "./pages/transport/TransportPage";
-import ChatPage from "./pages/chat/ChatPage.jsx";
-import TrackingPage from "./pages/tracking/TrackingPage";
-import TutorialTeachersPage from "./pages/tutorials/TutorialTeachersPage";
-import DeletedRecords from "./pages/settings/DeletedRecords";
-import Profile from "./components/Profile.jsx"
-import ScriptViewingSettings from "./pages/ReEvaluation/ScriptViewingSettings.jsx";
-import ScriptViewRequests from "./pages/ReEvaluation/ScriptViewRequests";
-import CertificatesDashboard from "./pages/certificates/CertificatesDashboard.jsx";
-import CertificateGenerate from "./pages/certificates/CertificateGenerate.jsx";
-import CertificateHistory from "./pages/certificates/CertificateHistory.jsx";
-import BiometricManagement from "../superAdmin/pages/Biometric/BiometricManagement.jsx";
+// Each page is loaded when it is opened, so the app starts quickly
+const Dashboard = lazyPage(() => import("./dashboard/Dashboard"));
+const StudentsList = lazyPage(() => import("./pages/students/StudentsList"));
+const AddStudents = lazyPage(() => import("./pages/students/AddStudents"));
+const StudentView = lazyPage(() => import("./pages/students/StudentView"));
+const TeachersPage = lazyPage(() => import("./pages/teachers/TeachersPage"));
+const ClassesList = lazyPage(() => import("./pages/classes/ClassesList"));
+const SchoolTimingsPage = lazyPage(() => import("./pages/classes/SchoolTimingsPage"));
+const SubjectsPage = lazyPage(() => import("./pages/classes/SubjectsPage"));
+const CreateSectionsPage = lazyPage(() => import("./pages/classes/CreateSectionsPage"));
+const TimetablePage = lazyPage(() => import("./pages/classes/TimetablePage"));
+const ClassTimetableViewPage = lazyPage(() => import("./pages/classes/ClassTimetableViewPage"));
+const AttendanceList = lazyPage(() => import("./pages/attendances/AttendanceList"));
+const ExamsList = lazyPage(() => import("./pages/Exams/ExamsList"));
+const MeetingsList = lazyPage(() => import("./pages/meeting/MeetingsList"));
+const CurriculumList = lazyPage(() => import("./pages/curriculum/CurriculumList"));
+const GalleryPage = lazyPage(() => import("./pages/gallery/GalleryPage.jsx"));
+const HolidayList = lazyPage(() => import("./pages/holidays/HolidayList.jsx"));
+const Settings = lazyPage(() => import("./pages/settings/Settings"));
+const StreamsPage = lazyPage(() => import("./pages/classes/StreamsPage"));
+const CoursesPage = lazyPage(() => import("./pages/classes/CoursesPage"));
+const PromotionPage = lazyPage(() => import("./pages/classes/PromotionPage"));
+const ReadmissionPage = lazyPage(() => import("./pages/classes/ReadmissionPage"));
+const AdminAwardsPage = lazyPage(() => import("./pages/awardspage/Adminawardspage.jsx"));
+const ExamsPage = lazyPage(() => import("./pages/Exams/Examspage.jsx"));
+const ActivitiesList = lazyPage(() => import("./pages/activities/ActivitiesList"));
+const StaffList = lazyPage(() => import("./pages/Staff/StaffList.jsx"));
+const TransportPage = lazyPage(() => import("./pages/transport/TransportPage"));
+const ChatPage = lazyPage(() => import("./pages/chat/ChatPage.jsx"));
+const TrackingPage = lazyPage(() => import("./pages/tracking/TrackingPage"));
+const TutorialTeachersPage = lazyPage(() => import("./pages/tutorials/TutorialTeachersPage"));
+const DeletedRecords = lazyPage(() => import("./pages/settings/DeletedRecords"));
+const Profile = lazyPage(() => import("./components/Profile.jsx"));
+const ScriptViewingSettings = lazyPage(() => import("./pages/ReEvaluation/ScriptViewingSettings.jsx"));
+const ScriptViewRequests = lazyPage(() => import("./pages/ReEvaluation/ScriptViewRequests"));
+const CertificatesDashboard = lazyPage(() => import("./pages/certificates/CertificatesDashboard.jsx"));
+const CertificateGenerate = lazyPage(() => import("./pages/certificates/CertificateGenerate.jsx"));
+const CertificateHistory = lazyPage(() => import("./pages/certificates/CertificateHistory.jsx"));
+const BiometricManagement = lazyPage(() => import("../superAdmin/pages/Biometric/BiometricManagement.jsx"));
+
 function AdminRoutes() {
   return (
     <PageLayout>

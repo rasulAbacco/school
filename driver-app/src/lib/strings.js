@@ -1,5 +1,10 @@
-// Every text the driver sees. To add Hindi or Telugu later: copy `en`,
-// translate the values, add it to LANGS and call setLang("hi").
+// Every text the driver sees. To add a language: copy lang/hi.js, translate the
+// values and add it to LANGS and LANG_NAMES. No Capacitor imports: tested with Node.
+import { useSyncExternalStore } from "react";
+import hi from "./lang/hi.js";
+import kn from "./lang/kn.js";
+import te from "./lang/te.js";
+
 const en = {
   appName: "School Bus Driver",
   // login
@@ -34,6 +39,12 @@ const en = {
   route: "Route",
   from: "From",
   to: "To",
+  first_PICKUP: "First pickup",
+  last_PICKUP: "Last pickup",
+  first_DROP: "First drop",
+  last_DROP: "Last drop",
+  only_PICKUP: "Pickup",
+  only_DROP: "Drop",
   noBus: "No bus is assigned to you yet. Please contact your school.",
   noRoute: "No route is linked to this bus. You can still start a trip.",
   hardwareNote: "Your school still uses the GPS device in this bus on the map. Your trip is recorded too.",
@@ -85,6 +96,9 @@ const en = {
   nextStop: "Next stop",
   atStop: "At stop",
   stopOf: "Stop {n} of {total}",
+  toSchool_PICKUP: "Pickups done · Go to school",
+  toSchool_DROP: "Drops done · Back to school",
+  atSchool: "At school · You can end the trip",
   metresAway: "{n} m away",
   kmAway: "{n} km away",
   allStopsDone: "All stops reached",
@@ -92,6 +106,8 @@ const en = {
   stopsLoading: "Loading stops…",
   stopsFailed: "Stops could not be loaded. It will keep trying.",
   kmh: "km/h",
+  min: "{n} min",
+  hourMin: "{h} h {n} min",
   // students
   students: "Students",
   studentsLeft: "{n} to mark",
@@ -111,6 +127,40 @@ const en = {
   unmarked: "Students not marked yet: {n}. Check that no child is still on the bus.",
   checkStudents: "Check students",
   noChild: "Check that no child is still on the bus.",
+  notComing: "Not coming today (told by parent)",
+  nNotComing: "Not coming today: {n}",
+  // bus is late
+  late: "Bus is late",
+  lateQuestion: "Why is the bus late?",
+  lateExplain: "Parents who are still waiting get a message.",
+  late_TRAFFIC: "Traffic jam",
+  late_BREAKDOWN: "Breakdown",
+  late_ROAD: "Road closed",
+  late_WEATHER: "Heavy rain",
+  late_OTHER: "Other reason",
+  lateHow: "How late?",
+  lateUnknown: "Not sure",
+  lateSend: "Tell parents",
+  lateSent: "Parents were told: {reason}, {when}",
+  lateWaiting: "No internet. Parents are told as soon as it is back.",
+  lateFailed: "The message could not be sent. Call your school.",
+  finishNote: "The trip is finished. Press End trip. Otherwise it ends by itself in a few minutes.",
+  // voice and language
+  voice: "Voice",
+  voiceHint: "Says the name of the next stop",
+  on: "On",
+  off: "Off",
+  voiceMissing: "This voice is not on your phone yet.",
+  voiceGet: "Download the voice (free)",
+  language: "Language",
+  say_test: "Voice is on.",
+  say_next: "Next stop, {stop}.",
+  say_at: "{stop}. You have arrived.",
+  say_school_PICKUP: "All stops are done. Now go to school.",
+  say_school_DROP: "All stops are done. Now go back to school.",
+  say_finished: "You are at school. Check that no child is on the bus, then end the trip.",
+  say_done: "All stops are done.",
+  say_remind: "Your trip is still running. Please end the trip.",
   // sos
   sos: "SOS",
   sosQuestion: "Do you need help?",
@@ -140,7 +190,7 @@ const en = {
   ending: "Ending…",
   tripEnded: "Trip ended.",
   tripEndedOffline: "Trip ended. It will be reported when the internet is back.",
-  tripClosedBySchool: "This trip was ended by the school.",
+  tripClosedBySchool: "This trip was ended: by itself or by the school.",
   notiTitle: "Bus trip is running",
   notiText: "Sharing the location of {bus}. Open the app to end the trip.",
   // profile
@@ -163,19 +213,197 @@ const en = {
   webOnly: "Preview only: the location is shared from the Android app, not from a browser.",
   crashed: "Something went wrong on this screen. Your trip is still running.",
   openAgain: "Open again",
+  // km, fuel, weekly check, expenses
+  save: "Save",
+  save_START: "Save starting KM",
+  save_END: "Save ending KM",
+  today: "Today",
+  yesterday: "Yesterday",
+  total: "Total",
+  choose: "Choose",
+  optional: "(optional)",
+  moreDetails: "More details",
+  remarks: "Remarks",
+  busWork: "Bus records",
+  myRecords: "My records",
+  km: "KM reading",
+  fuel: "Add fuel",
+  fuelOne: "Fuel",
+  check: "Weekly vehicle check",
+  expense: "Other expenses",
+  expenseOne: "Expense",
+  history_KM: "KM history",
+  history_FUEL: "Fuel history",
+  history_CHECK: "Check history",
+  history_EXPENSE: "Expense history",
+  todayKm: "Today's KM",
+  todayFuel: "Today's fuel",
+  todayExpense: "Today's expenses",
+  pendingRecords: "Pending records",
+  recsWaiting: "Saved on this phone, will be sent by itself: {n}",
+  recsFailed: "Not accepted: {n}. Open My records.",
+  doStart: "Enter starting KM",
+  doEnd: "Enter ending KM",
+  doneToday: "Done today",
+  doneWeek: "Done this week",
+  dueWeek: "To do this week",
+  recDate: "Date",
+  recTime: "Time",
+  startKm: "Starting KM",
+  endKm: "Ending KM",
+  totalKm: "Total KM",
+  kmPhoto: "Photo of the meter",
+  lastKm: "Last reading: {n} km",
+  noStart: "No starting KM",
+  noEnd: "No ending KM",
+  odometer: "Meter KM",
+  fuelType: "Fuel type",
+  fuel_DIESEL: "Diesel",
+  fuel_PETROL: "Petrol",
+  fuel_OTHER: "Other",
+  litres: "How many litres?",
+  litre: "L",
+  amount: "Amount",
+  price: "Price per litre",
+  pricePerLitre: "₹{n} per litre",
+  pump: "Petrol pump name",
+  shop: "Shop or service centre",
+  receipt: "Photo of the receipt",
+  bill: "Photo of the bill",
+  payment: "Paid by",
+  pay_CASH: "Cash",
+  pay_UPI: "UPI",
+  pay_CARD: "Card",
+  pay_OTHER: "Other",
+  category: "What was it for?",
+  description: "Description",
+  cat_ENGINE_OIL: "Engine oil",
+  cat_TYRE: "Tyre replacement",
+  cat_PUNCTURE: "Puncture repair",
+  cat_BATTERY: "Battery",
+  cat_WASHING: "Vehicle washing",
+  cat_REPAIR: "General repair",
+  cat_TOLL: "Toll charges",
+  cat_PARKING: "Parking charges",
+  cat_SPARE_PARTS: "Spare parts",
+  cat_EMERGENCY: "Emergency repair",
+  cat_OTHER: "Other",
+  check_TYRES: "Tyres",
+  check_ENGINE_OIL: "Engine oil",
+  check_BRAKES: "Brakes",
+  check_BATTERY: "Battery",
+  check_HEADLIGHTS: "Headlights",
+  check_INDICATORS: "Indicators",
+  check_HORN: "Horn",
+  check_WIPERS: "Wipers",
+  check_COOLANT: "Coolant",
+  check_MIRRORS: "Mirrors",
+  check_FIRST_AID: "First aid kit",
+  check_FIRE_EXTINGUISHER: "Fire extinguisher",
+  answer_GOOD: "Good",
+  answer_PROBLEM: "Problem",
+  answer_LOW: "Low",
+  answer_CHANGE: "Change it",
+  answer_WORKING: "Working",
+  answer_NOT_WORKING: "Not working",
+  answer_BROKEN: "Broken",
+  answer_AVAILABLE: "In the bus",
+  answer_NOT_AVAILABLE: "Missing",
+  checkCount: "{n} of {total} checked",
+  checkDone: "This week's check is done: {date}. The next one is from Monday.",
+  problemWhat: "What is the problem?",
+  problemPhoto: "Photo of the problem",
+  nProblems: "Problems: {n}",
+  allGood: "All good",
+  photoTake: "Camera",
+  photoGallery: "Gallery",
+  photoAdded: "Photo added",
+  photoRemove: "Remove the photo",
+  photoFailed: "The photo could not be used. Take it again.",
+  photoShow: "Show the photo",
+  recNoDate: "Choose the date.",
+  recFuture: "The date cannot be after today.",
+  recNoKm: "Enter the KM from the meter.",
+  recEndLess: "Ending KM cannot be less than starting KM.",
+  recNoChecks: "Answer every item in the list.",
+  recNoLitres: "Enter how many litres.",
+  recNoAmount: "Enter the amount.",
+  recNoCategory: "Choose what the money was for.",
+  recOddTitle: "Is the KM right?",
+  recOdd: "Last reading: {last} km. You typed: {now} km.",
+  recOddChange: "Change it",
+  recOddYes: "Yes, it is right",
+  recSaved: "Saved.",
+  recAsked: "The school was asked to correct this record.",
+  recSent: "Sent to school",
+  recWaiting: "Waiting to be sent",
+  recFailed: "Not accepted",
+  recFixPending: "Correction asked",
+  recFixRejected: "The school did not accept your correction.",
+  recFixNote: "This record is already at the school. Correct the values and send: the school checks the change.",
+  recReason: "What was wrong?",
+  recSendFix: "Send to school",
+  recWrong: "Something is wrong",
+  recEdit: "Change",
+  recDelete: "Delete",
+  recDeleteYes: "Yes, delete it",
+  st_PENDING: "Waiting for approval",
+  st_APPROVED: "Approved",
+  st_REJECTED: "Rejected",
+  schoolSays: "School: {text}",
+  recErr_KM_DONE: "This KM was already entered for this day. Delete this one.",
+  recErr_CHECK_DONE: "This week's check was already sent. Delete this one.",
+  recErr_END_LESS: "Ending KM is less than starting KM. Delete this and enter it again.",
+  recErr_BAD_DATE: "The date is not right. Check the date of this phone.",
+  recErr_BAD_RECORD: "Something in this record is not right. Check it and save again.",
+  recErr_NO_BUS: "This bus is not at your school any more. Call your school.",
+  recErr_NOT_FOUND: "The school does not have this record any more.",
+  historyEmpty: "No records in this month.",
+  historyOld: "No connection: the newest records may be missing.",
+  historyOffline: "No connection. Only records on this phone are shown.",
+  monthBefore: "Month before",
+  monthAfter: "Next month",
+  logoutRecords: "Records not sent yet: {n}. They stay on this phone and are sent when you log in here again.",
   now: "just now",
   secAgo: "{n} sec ago",
   minAgo: "{n} min ago",
 };
 
-const LANGS = { en };
-let current = en;
-export const setLang = (code) => {
-  current = LANGS[code] || en;
+export const LANGS = { en, kn, hi, te };
+export const LANG_NAMES = { en: "English", kn: "ಕನ್ನಡ", hi: "हिन्दी", te: "తెలుగు" };
+
+let code = "en";
+let keep = () => {};
+const listeners = new Set();
+export const getLang = () => code;
+export const setLang = (next) => {
+  code = LANGS[next] ? next : "en";
+  if (typeof document !== "undefined") document.documentElement.lang = code;
+  listeners.forEach((fn) => fn());
+  keep(code);
 };
+export const useLang = () =>
+  useSyncExternalStore((fn) => (listeners.add(fn), () => listeners.delete(fn)), getLang);
+/** At start: the saved choice, else the language of the phone */
+export function initLang(saved, save) {
+  setLang(saved || (typeof navigator === "undefined" ? "en" : navigator.language?.slice(0, 2)));
+  keep = save;
+}
+
+// Answers of the server are English: the ones a driver can meet, by their text
+const SERVER = {
+  "Wrong mobile number or password": ["मोबाइल नंबर या पासवर्ड गलत है।", "మొబైల్ నంబర్ లేదా పాస్‌వర్డ్ తప్పు.", "ಮೊಬೈಲ್ ನಂಬರ್ ಅಥವಾ ಪಾಸ್‌ವರ್ಡ್ ತಪ್ಪಾಗಿದೆ."],
+  "Too many wrong attempts. Try again in 15 minutes": ["बहुत बार गलत डाला गया। 15 मिनट बाद कोशिश करें।", "చాలాసార్లు తప్పుగా ఇచ్చారు. 15 నిమిషాల తర్వాత ప్రయత్నించండి.", "ತುಂಬಾ ಸಲ ತಪ್ಪಾಗಿ ಹಾಕಿದ್ದೀರಿ. 15 ನಿಮಿಷದ ನಂತರ ಪ್ರಯತ್ನಿಸಿ."],
+  "Your account is inactive. Contact your school": ["आपका खाता बंद है। स्कूल से बात करें।", "మీ అకౌంట్ ఆపేశారు. స్కూల్ వాళ్ళతో మాట్లాడండి.", "ನಿಮ್ಮ ಖಾತೆ ನಿಲ್ಲಿಸಲಾಗಿದೆ. ಶಾಲೆಯವರ ಜೊತೆ ಮಾತನಾಡಿ."],
+  "No active bus is assigned to you. Contact your school": ["आपको कोई चालू बस नहीं दी गई है। स्कूल से बात करें।", "మీకు బస్సు ఇవ్వలేదు. స్కూల్ వాళ్ళతో మాట్లాడండి.", "ನಿಮಗೆ ಬಸ್ ಕೊಟ್ಟಿಲ್ಲ. ಶಾಲೆಯವರ ಜೊತೆ ಮಾತನಾಡಿ."],
+  "A trip is already running on this bus": ["इस बस की एक ट्रिप पहले से चल रही है।", "ఈ బస్సు ట్రిప్ ఇప్పటికే నడుస్తోంది.", "ಈ ಬಸ್ಸಿನ ಟ್ರಿಪ್ ಈಗಾಗಲೇ ನಡೆಯುತ್ತಿದೆ."],
+  "End the trip before logging out": [hi.logoutTrip, te.logoutTrip, kn.logoutTrip],
+  "Server busy, try again": [hi.errServer, te.errServer, kn.errServer],
+};
+export const fromServer = (text) => SERVER[text]?.[["hi", "te", "kn"].indexOf(code)] ?? text;
 
 export const t = (key, values) =>
-  (current[key] ?? en[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => values?.[k] ?? "");
+  (LANGS[code][key] ?? en[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => values?.[k] ?? "");
 
 export const ago = (ms) => {
   if (!ms) return t("notYet");
@@ -183,3 +411,18 @@ export const ago = (ms) => {
   if (sec < 10) return t("now");
   return sec < 60 ? t("secAgo", { n: sec }) : t("minAgo", { n: Math.round(sec / 60) });
 };
+
+// ── Dates and numbers as drivers read them ───────────────────────────────────
+const dateOf = (day) => new Date(`${day}T12:00:00`);
+const intl = (value, options) => new Intl.DateTimeFormat(`${code}-IN`, options).format(value);
+/** "Today, 11 Dec"; the year only when it is another one */
+export function dateText(day) {
+  if (!day) return "";
+  const daysAgo = Math.round((new Date().setHours(12, 0, 0, 0) - dateOf(day)) / 86400000);
+  const date = intl(dateOf(day), { day: "numeric", month: "short", ...(dateOf(day).getFullYear() !== new Date().getFullYear() && { year: "numeric" }) });
+  const name = daysAgo === 0 ? t("today") : daysAgo === 1 ? t("yesterday") : intl(dateOf(day), { weekday: "short" });
+  return `${name}, ${date}`;
+}
+export const monthText = (month) => intl(dateOf(`${month}-01`), { month: "long", year: "numeric" });
+export const timeText = (time) => (time ? new Date(`2026-01-01T${time}:00`).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", hour12: true }) : "");
+export const num = (n) => (n === null || n === undefined || n === "" ? "—" : Number(n).toLocaleString("en-IN", { maximumFractionDigits: 2 }));

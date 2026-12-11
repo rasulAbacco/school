@@ -4,15 +4,22 @@ import { api, loadToken, setToken, whenLoggedOut } from "./lib/api";
 import { load, save } from "./lib/store";
 import { clearNotice, getTracker, initTracker, isNative, locationState, reconcile, stopForLogout, syncNow, useTracker } from "./lib/tracker";
 import { clearSafety, initSafety } from "./lib/safety";
-import { t } from "./lib/strings";
+import { initLang, t, useLang } from "./lib/strings";
+import { closeRecords, openRecords, refreshRecords } from "./lib/recordStore";
+import { initVoice } from "./lib/voice";
 import { Button, Note } from "./components/ui";
 import Login from "./screens/Login";
 import Permissions from "./screens/Permissions";
 import Home from "./screens/Home";
 import Trip from "./screens/Trip";
 import Profile from "./screens/Profile";
+import KmForm from "./screens/KmForm";
+import MoneyForm from "./screens/MoneyForm";
+import CheckForm from "./screens/CheckForm";
+import History from "./screens/History";
 
 export default function App() {
+  useLang(); // draw everything again in the new language
   const { trip, online } = useTracker();
   const [ready, setReady] = useState(false);
   const [loggedIn, setLoggedIn] = useState(false);
@@ -20,16 +27,33 @@ export default function App() {
   const [data, setData] = useState(null); // answer of /my-bus, kept for offline use
   const [openTrip, setOpenTrip] = useState(null);
   const [loc, setLoc] = useState("granted");
-  const [screen, setScreen] = useState("home"); // home | profile | permissions
+  const [screen, setScreen] = useState("home"); // home | profile | permissions | form:FUEL | history:FUEL
+  const [edit, setEdit] = useState(null); // the record being corrected
+  const [saved, setSaved] = useState(""); // "Saved." on the home screen
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const screenRef = useRef(screen);
   screenRef.current = screen;
+  const go = useCallback((next, record = null) => {
+    setEdit(record);
+    setScreen(next);
+    window.scrollTo(0, 0);
+  }, []);
+  // A form opened from the records goes back there
+  const back = () => {
+    const [kind, type] = screenRef.current.split(":");
+    go(kind === "form" && editRef.current ? `history:${type}` : "home");
+  };
+  const editRef = useRef(edit);
+  editRef.current = edit;
+  const backRef = useRef(back);
+  backRef.current = back;
 
   const leave = useCallback(async (notice = "") => {
     await setToken(null);
     await stopForLogout();
     clearSafety();
+    closeRecords(); // what is not sent yet stays on the phone for this driver
     await save("myBus", null);
     setData(null);
     setOpenTrip(null);
@@ -46,6 +70,8 @@ export default function App() {
       if (r.token) await setToken(r.token);
       setData(r.data);
       await save("myBus", r.data);
+      await openRecords(r.data.driver.id);
+      refreshRecords().catch(() => {});
       setOpenTrip(await reconcile(r.data.trip));
       setError("");
     } catch (e) {
@@ -60,8 +86,12 @@ export default function App() {
     let off = [];
     whenLoggedOut(() => leave(t("sessionEnded")));
     (async () => {
+      initLang(await load("lang"), (code) => save("lang", code));
+      await initVoice();
       const token = await loadToken();
-      setData(await load("myBus"));
+      const known = await load("myBus");
+      setData(known);
+      if (known && token) await openRecords(known.driver.id);
       await initSafety();
       await initTracker();
       setLoggedIn(!!token);
@@ -81,7 +111,7 @@ export default function App() {
         NativeApp.addListener("backButton", () => {
           // An open sheet on the trip screen closes first (see Trip.jsx)
           if (!window.dispatchEvent(new Event("app:back", { cancelable: true }))) return;
-          if (screenRef.current === "profile") setScreen("home");
+          if (!["home", "permissions"].includes(screenRef.current)) backRef.current();
           else NativeApp.minimizeApp(); // never close the app during a trip
         }),
       ]);
@@ -111,6 +141,12 @@ export default function App() {
     const id = setTimeout(clearNotice, 8000);
     return () => clearTimeout(id);
   }, [notice]);
+
+  useEffect(() => {
+    if (!saved) return;
+    const id = setTimeout(() => setSaved(""), 8000);
+    return () => clearTimeout(id);
+  }, [saved]);
 
   // Follow the phone's location switch during a trip
   useEffect(() => {
@@ -154,6 +190,22 @@ export default function App() {
     );
   if (screen === "profile")
     return <Profile data={data} onBack={() => setScreen("home")} onLoggedOut={() => leave()} />;
+  const [kind, type] = screen.split(":");
+  if (kind === "history") return <History key={type} type={type} onBack={back} onEdit={(record) => go(`form:${type}`, record)} />;
+  if (kind === "form" && (data.bus || edit)) {
+    const Form = { KM: KmForm, CHECK: CheckForm }[type] || MoneyForm;
+    return (
+      <Form
+        key={edit?.record.id || type}
+        type={type}
+        bus={data.bus || { id: edit.record.vehicleId, regNo: edit.record.regNo }}
+        edit={edit}
+        onBack={back}
+        onSaved={(text) => { go("home"); setSaved(text); }}
+        onCorrect={(record) => go("form:KM", { record, sent: true })}
+      />
+    );
+  }
   return (
     <Home
       key={openTrip?.id || "home"}
@@ -163,7 +215,9 @@ export default function App() {
       loading={loading}
       openTrip={openTrip}
       onRefresh={refresh}
-      onProfile={() => setScreen("profile")}
+      onProfile={() => go("profile")}
+      saved={saved}
+      onOpen={(next) => { setSaved(""); go(next); }}
       onPermissions={() => setScreen("permissions")}
     />
   );

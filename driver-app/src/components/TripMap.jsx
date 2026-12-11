@@ -116,13 +116,16 @@ export default function TripMap({ fix, stale, route, progress, online, onFail })
   useEffect(() => {
     const s = m.current;
     if (!s || !route) return;
-    const markers = route.stops.map((stop, i) => {
+    // The school is start and end of the round, but gets only one pin
+    const round = route.stops.length > 1 && route.stops[0].isSchool && route.stops.at(-1).isSchool;
+    let count = 0;
+    const markers = route.stops.map((stop, i) => ({ stop, i, number: stop.isSchool ? null : ++count })).filter(({ i }) => !(round && i === 0)).map(({ stop, i, number }) => {
       const root = el("stop");
       const pin = el("stop-pin");
       const name = el("stop-name");
       name.textContent = stop.name;
       root.append(pin, name);
-      return { root, pin, stop, i, marker: new maplibregl.Marker({ element: root, anchor: "top", offset: [0, -15] }).setLngLat([stop.lng, stop.lat]).addTo(s.map) };
+      return { root, pin, stop, i, number, marker: new maplibregl.Marker({ element: root, anchor: "top", offset: [0, -15] }).setLngLat([stop.lng, stop.lat]).addTo(s.map) };
     });
     s.stops = markers;
     if (!s.pos && route.stops.length) showAll(s, false);
@@ -133,11 +136,12 @@ export default function TripMap({ fix, stale, route, progress, online, onFail })
   }, [route?.stops, ready]);
 
   useEffect(() => {
-    for (const { root, pin, stop, i } of m.current?.stops || []) {
+    const standing = progress.at > 0 || (progress.at === 0 && !route?.stops[0]?.isSchool);
+    for (const { root, pin, stop, i, number } of m.current?.stops || []) {
       const here = i === progress.at;
-      const state = here ? "here" : i < progress.next ? "done" : i === progress.next && progress.at < 0 ? "next" : "later";
+      const state = here ? "here" : i < progress.next ? "done" : i === progress.next && !standing ? "next" : "later";
       root.className = `${root.className.replace(/\bstop-(here|done|next|later|school)\b/g, "").trim()} stop-${state}${stop.isSchool ? " stop-school" : ""}`;
-      pin.innerHTML = state === "done" ? CHECK : stop.isSchool ? SCHOOL : String(i + 1);
+      pin.innerHTML = state === "done" ? CHECK : stop.isSchool ? SCHOOL : String(number);
       root.style.zIndex = here || state === "next" ? 2 : 1;
     }
   }, [route?.stops, progress, ready]);

@@ -1,15 +1,12 @@
-// client/native/android/BusAlertMessagingService.java  (NEW FILE — copied into android/app/src/main/java/com/abacco/busalerts/ by scripts/build-foundation.js)
 // ═══════════════════════════════════════════════════════════════════════════════
 // Receives Firebase bus alerts on Android — also when the app is CLOSED — and
 //   1. shows a notification ("School bus has started", "Your stop is next" …)
-//   2. speaks the message aloud with the phone's text-to-speech, in the parent's
-//      language (English / Hindi / Telugu). If the phone has no voice for that
-//      language it speaks the English version instead.
+//   2. reads the message aloud in English and then in the parent's language
+//      (see BusSpeaker.java), unless the phone is silent or on vibrate.
 //
 // It extends the Capacitor push plugin's service, so the JS side
 // (@capacitor/push-notifications) keeps working exactly as before.
-// When the app is open on screen it does nothing extra — the app itself shows
-// and speaks the alert.
+// When the app is open on screen the app itself shows the alert.
 //
 // Registered in AndroidManifest.xml (see AndroidManifest.busalerts.xml).
 // The package name here does NOT need to match your app id.
@@ -22,11 +19,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
-import android.media.AudioAttributes;
 import android.os.Build;
-import android.os.Bundle;
-import android.speech.tts.TextToSpeech;
-import android.speech.tts.UtteranceProgressListener;
 import android.util.Log;
 
 import androidx.annotation.NonNull;
@@ -37,7 +30,6 @@ import com.capacitorjs.plugins.pushnotifications.MessagingService;
 import com.google.firebase.messaging.RemoteMessage;
 
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -52,16 +44,23 @@ public class BusAlertMessagingService extends MessagingService {
 
         Map<String, String> data = message.getData();
         if (data == null || !"bus_alert".equals(data.get("kind"))) return;
-        if (isAppInForeground()) return; // the open app shows + speaks it itself
-
         String title = nonEmpty(data.get("title"), "School bus");
         String body = nonEmpty(data.get("message"), "");
         String bodyEn = nonEmpty(data.get("messageEn"), body);
         String lang = nonEmpty(data.get("lang"), "en");
         String alertId = nonEmpty(data.get("alertId"), String.valueOf(System.currentTimeMillis()));
 
-        showNotification(title, body, alertId);
-        if (!"0".equals(data.get("speak"))) speak(body, bodyEn, lang);
+        // English first, then the parent's language
+        List<BusSpeaker.Line> lines = BusSpeaker.parse(nonEmpty(data.get("speech"), "[]"));
+        if (lines.isEmpty()) { // server from before the two-language alerts
+            lines.add(new BusSpeaker.Line("en", bodyEn));
+            if (!"en".equals(lang)) lines.add(new BusSpeaker.Line(lang, body));
+        }
+
+        // The open app shows the alert itself. It speaks it too, but may have no
+        // live connection just now: whoever comes first speaks.
+        if (!isAppInForeground()) showNotification(title, body, alertId);
+        if (!"0".equals(data.get("speak"))) speak(alertId, lines);
     }
 
     // ── Notification ───────────────────────────────────────────────────────────
@@ -99,49 +98,16 @@ public class BusAlertMessagingService extends MessagingService {
         }
     }
 
-    // ── Text-to-speech (waits until spoken, max 25 s) ────────────────────────
-    private void speak(final String text, final String textEn, final String lang) {
-        if (text == null || text.isEmpty()) return;
-        final CountDownLatch done = new CountDownLatch(1);
-        final TextToSpeech[] holder = new TextToSpeech[1];
+    // ── Voice (waits until spoken, so that Android does not stop us halfway) ─────
+    private void speak(String alertId, List<BusSpeaker.Line> lines) {
+        BusSpeaker speaker = BusSpeaker.get(this);
+        if (lines.isEmpty() || !speaker.isOn() || speaker.isPhoneSilent()) return;
+        CountDownLatch done = new CountDownLatch(1);
+        speaker.speak(alertId, lines, false, done::countDown);
         try {
-            holder[0] = new TextToSpeech(getApplicationContext(), status -> {
-                TextToSpeech tts = holder[0];
-                if (status != TextToSpeech.SUCCESS || tts == null) {
-                    done.countDown();
-                    return;
-                }
-                Locale loc = "hi".equals(lang) ? new Locale("hi", "IN")
-                        : "te".equals(lang) ? new Locale("te", "IN")
-                        : new Locale("en", "IN");
-                int r = tts.setLanguage(loc);
-                String say = text;
-                if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
-                    tts.setLanguage(new Locale("en", "IN"));
-                    say = textEn; // phone has no Hindi/Telugu voice → English
-                }
-                tts.setSpeechRate(0.95f);
-                if (Build.VERSION.SDK_INT >= 21) {
-                    tts.setAudioAttributes(new AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_NOTIFICATION) // follows silent / vibrate mode
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                            .build());
-                }
-                tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-                    @Override public void onStart(String id) { }
-                    @Override public void onDone(String id) { done.countDown(); }
-                    @Override public void onError(String id) { done.countDown(); }
-                });
-                Bundle params = new Bundle();
-                tts.speak(say, TextToSpeech.QUEUE_ADD, params, "busalert");
-            });
             done.await(25, TimeUnit.SECONDS);
-        } catch (Exception e) {
-            Log.w(TAG, "tts failed", e);
-        } finally {
-            if (holder[0] != null) {
-                try { holder[0].shutdown(); } catch (Exception ignored) { }
-            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
     }
 

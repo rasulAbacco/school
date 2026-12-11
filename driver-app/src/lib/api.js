@@ -1,8 +1,9 @@
-import { t } from "./strings";
+import { fromServer, t } from "./strings";
 import { load, save } from "./store";
 
 export const API_URL = (import.meta.env.VITE_API_URL || "").replace(/\/+$/, "");
 const TIMEOUT_MS = 20000;
+const PHOTO_TIMEOUT_MS = 90000; // slow village internet
 
 let token = null;
 let onLoggedOut = () => {};
@@ -19,8 +20,9 @@ export const whenLoggedOut = (fn) => {
 
 /** Throws { message, status, code, offline } */
 export async function api(method, path, body) {
+  const file = body instanceof Blob; // a photo
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
+  const timer = setTimeout(() => ctl.abort(), file ? PHOTO_TIMEOUT_MS : TIMEOUT_MS);
   const usedToken = token;
   let res, data;
   try {
@@ -28,10 +30,10 @@ export async function api(method, path, body) {
       method,
       signal: ctl.signal,
       headers: {
-        ...(body ? { "Content-Type": "application/json" } : {}),
+        ...(body ? { "Content-Type": file ? body.type : "application/json" } : {}),
         ...(usedToken ? { Authorization: `Bearer ${usedToken}` } : {}),
       },
-      body: body ? JSON.stringify(body) : undefined,
+      body: file || !body ? body : JSON.stringify(body),
     });
     data = await res.json().catch(() => ({}));
   } catch {
@@ -44,6 +46,6 @@ export async function api(method, path, body) {
   throw {
     status: res.status,
     code: data.code,
-    message: (res.status < 500 && data.message) || t("errServer"),
+    message: (res.status < 500 && fromServer(data.message)) || t("errServer"),
   };
 }

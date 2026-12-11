@@ -2,28 +2,31 @@
 import { Routes, Route, Navigate } from "react-router-dom";
 
 import PageLayout from "./components/PageLayout";
+import { lazyPage } from "../shared/lazyPage";
 
-import Dashboard from "./dashboard/Dashboard";
-import Profile from "./pages/Profile/Profile";
-import Attendance from "./pages/Attendance/Attendance";
-import SyllabusProgress from "./pages/SyllabusProgress/SyllabusProgress";
-import Marks from './pages/Marksresults/Marks';       // ← added
-import Timetable from "./pages/Timetable/Timetable";
-import Activities from "./pages/Activities/Activities";
-import Certificates from "./pages/Certificates/Certificates";
-import ParentChatPage from "./pages/chat/ParentChatPage";
-import ParentHolidayPage from "./pages/holidays/HolidayPage";
-import TutorialRecommendations from "./pages/TutorialRecommendations/TutorialRecommendations";
-import ParentScriptViewing from "./pages/ReEvaluation/ParentScriptViewing";
-import MyScriptViewRequests from "./pages/ReEvaluation/MyScriptViewRequests";
-import VehicleTracking from "./pages/VehicleTracking/VehicleTracking";
-  import GalleryViewer from "../shared/components/GalleryViewer";
-  import GalleryVideos from "../shared/components/GalleryVideos";
+// Each page is loaded when it is opened, so the app starts quickly
+const Dashboard = lazyPage(() => import("./dashboard/Dashboard"));
+const Profile = lazyPage(() => import("./pages/Profile/Profile"));
+const Attendance = lazyPage(() => import("./pages/Attendance/Attendance"));
+const SyllabusProgress = lazyPage(() => import("./pages/SyllabusProgress/SyllabusProgress"));
+const Marks = lazyPage(() => import("./pages/Marksresults/Marks"));
+const Timetable = lazyPage(() => import("./pages/Timetable/Timetable"));
+const Activities = lazyPage(() => import("./pages/Activities/Activities"));
+const Certificates = lazyPage(() => import("./pages/Certificates/Certificates"));
+const ParentChatPage = lazyPage(() => import("./pages/chat/ParentChatPage"));
+const ParentHolidayPage = lazyPage(() => import("./pages/holidays/HolidayPage"));
+const TutorialRecommendations = lazyPage(() => import("./pages/TutorialRecommendations/TutorialRecommendations"));
+const ParentScriptViewing = lazyPage(() => import("./pages/ReEvaluation/ParentScriptViewing"));
+const MyScriptViewRequests = lazyPage(() => import("./pages/ReEvaluation/MyScriptViewRequests"));
+const VehicleTracking = lazyPage(() => import("./pages/VehicleTracking/VehicleTracking"));
+const GalleryViewer = lazyPage(() => import("../shared/components/GalleryViewer"));
+const GalleryVideos = lazyPage(() => import("../shared/components/GalleryVideos"));
+const FeesAndPayments = lazyPage(() => import("./pages/FeesAndPayments/FeesAndPayments"));
+
 
 
 // import CertificatesUploadPage from "../teacher/pages/Certificates/CertificatesUploadPage";
 
-import FeesAndPayments from "./pages/FeesAndPayments/FeesAndPayments";
 
 const ParentRoutes = () => {
   return (

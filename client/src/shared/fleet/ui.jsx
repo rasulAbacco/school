@@ -57,3 +57,23 @@ export function Field({ label, hint, children }) {
     </label>
   );
 }
+
+const TAGS = { ok: ["#DCFCE7", "#166534"], warn: ["#FEF3C7", "#92400E"], bad: ["#FEE2E2", "#991B1B"], plain: ["#F3F4F6", "#374151"] };
+export function Tag({ tone = "plain", children }) {
+  const [background, color] = TAGS[tone];
+  return <span style={{ display: "inline-block", padding: "3px 10px", borderRadius: 999, fontSize: 12.5, fontWeight: 700, whiteSpace: "nowrap", background, color }}>{children}</span>;
+}
+
+const CHOSEN = { background: "#EEF2FF", color: "#3730A3", borderColor: "#A5B4FC" };
+export const chosen = (yes) => (yes ? CHOSEN : { borderColor: "#D1D5DB" });
+
+/** Buttons of which one is chosen. options: [value, label][] */
+export function Tabs({ label, value, options, onChange }) {
+  return (
+    <div role="group" aria-label={label} style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+      {options.map(([key, text]) => (
+        <Button key={key} aria-pressed={value === key} onClick={() => onChange(key)} style={chosen(value === key)}>{text}</Button>
+      ))}
+    </div>
+  );
+}

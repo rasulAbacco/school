@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import Sidebar from './Sidebar';
 import Navbar from './Navbar';
 import SosAlerts from "../../shared/fleet/SosAlerts";
+import RecordAlerts from "../../shared/fleet/RecordAlerts";
 import { getUser } from "../../auth/storage";
 
 function PageLayout({ children }) {
@@ -31,6 +32,7 @@ function PageLayout({ children }) {
 
         {/* Page Content */}
         <SosAlerts />
+        <RecordAlerts to="/superadmin/vehicles?tab=records" />
         <main className="flex-1 overflow-y-auto">
           {children}
         </main>
